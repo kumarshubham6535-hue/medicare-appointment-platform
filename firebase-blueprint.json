@@ -1,0 +1,102 @@
+{
+  "entities": {
+    "Appointment": {
+      "title": "Appointment",
+      "description": "Patient pre-visit appointment record with clinical profile, checklist completion, uploaded mock documents, and reschedule state.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner coordinator UID" },
+        "accessCode": { "type": "string", "description": "Short unique patient link/QR code" },
+        "patientName": { "type": "string", "description": "Patient full name" },
+        "patientAge": { "type": "integer", "description": "Patient age in years" },
+        "patientDob": { "type": "string", "description": "Date of birth (YYYY-MM-DD) for patient verification" },
+        "patientPhone": { "type": "string", "description": "Phone number for patient verification" },
+        "language": { "type": "string", "enum": ["ENGLISH", "HINDI", "KANNADA"] },
+        "procedureId": { "type": "string", "description": "Procedure rule identifier" },
+        "procedureName": { "type": "string", "description": "Human-readable procedure name" },
+        "appointmentEpochMs": { "type": "integer", "description": "Scheduled procedure epoch timestamp in milliseconds" },
+        "department": { "type": "string", "description": "Hospital department" },
+        "doctorName": { "type": "string", "description": "Attending clinician name" },
+        "medications": { "type": "array", "description": "Current patient medications" },
+        "conditions": { "type": "array", "description": "Existing medical conditions" },
+        "allergies": { "type": "string", "description": "Known allergies" },
+        "pregnantStatus": { "type": "string", "enum": ["NO", "YES", "NOT_APPLICABLE"] },
+        "mobilityNeeds": { "type": "string", "description": "Accessibility or mobility requirements" },
+        "portalOpened": { "type": "boolean", "description": "Whether patient has opened their prep guide" },
+        "completedItemIds": { "type": "array", "description": "Checklist item IDs ticked by the patient" },
+        "uploadedDocuments": { "type": "array", "description": "Uploaded document records (itemId|name|timestamp)" },
+        "rescheduleRequested": { "type": "boolean", "description": "Whether patient flagged inability to follow prep or requested reschedule" },
+        "rescheduleReason": { "type": "string", "description": "Reason provided by patient" },
+        "reschedulePreferredSlot": { "type": "string", "description": "Preferred new appointment slot" },
+        "remindersSentCount": { "type": "integer", "description": "Count of simulated staff reminders sent" },
+        "lastReminderNote": { "type": "string", "description": "Summary of most recent simulated reminder" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()" }
+      },
+      "required": [
+        "userId", "accessCode", "patientName", "patientAge", "patientDob", "patientPhone",
+        "language", "procedureId", "procedureName", "appointmentEpochMs", "department",
+        "doctorName", "medications", "conditions", "allergies", "pregnantStatus",
+        "mobilityNeeds", "portalOpened", "completedItemIds", "uploadedDocuments",
+        "rescheduleRequested", "rescheduleReason", "reschedulePreferredSlot",
+        "remindersSentCount", "lastReminderNote", "createdAt", "updatedAt"
+      ]
+    },
+    "ProcedureRule": {
+      "title": "ProcedureRule",
+      "description": "Clinician-editable deterministic preparation rule for a hospital procedure.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner clinician/coordinator UID" },
+        "procedureCode": { "type": "string", "description": "Unique procedure code" },
+        "procedureName": { "type": "string", "description": "Procedure display title" },
+        "department": { "type": "string", "description": "Clinical department" },
+        "fastingNoFoodHours": { "type": "integer", "description": "Hours before procedure to stop solid food" },
+        "fastingWaterUntilHours": { "type": "integer", "description": "Hours before procedure clear water is allowed" },
+        "fastingNote": { "type": "string", "description": "Additional fasting instructions" },
+        "requiredLabs": { "type": "array", "description": "Structured list of lab requirements" },
+        "medicationRules": { "type": "array", "description": "Structured list of conditional medication adjustments" },
+        "requiredDocuments": { "type": "array", "description": "List of documents patient must bring" },
+        "logistics": { "type": "array", "description": "List of arrival and day-of logistics instructions" },
+        "arriveEarlyMinutes": { "type": "integer", "description": "Minutes early patient must arrive" },
+        "escortRequired": { "type": "boolean", "description": "Whether a companion/escort is required" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()" }
+      },
+      "required": [
+        "userId", "procedureCode", "procedureName", "department",
+        "fastingNoFoodHours", "fastingWaterUntilHours", "fastingNote",
+        "requiredLabs", "medicationRules", "requiredDocuments", "logistics",
+        "arriveEarlyMinutes", "escortRequired", "createdAt", "updatedAt"
+      ]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable clinician rule change audit log entry.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner clinician UID" },
+        "actorName": { "type": "string", "description": "Clinician/admin who made the edit" },
+        "procedureCode": { "type": "string", "description": "Affected procedure code" },
+        "procedureName": { "type": "string", "description": "Affected procedure name" },
+        "changeSummary": { "type": "string", "description": "Human-readable summary of rule changes" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "actorName", "procedureCode", "procedureName", "changeSummary", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/appointments/{appointmentId}": {
+      "schema": { "$ref": "#/entities/Appointment" },
+      "description": "Hospital coordinator's patient appointments and preparation progress"
+    },
+    "/users/{userId}/procedure_rules/{ruleId}": {
+      "schema": { "$ref": "#/entities/ProcedureRule" },
+      "description": "Clinician-managed deterministic preparation rules per procedure"
+    },
+    "/users/{userId}/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable timestamped audit trail of preparation rule edits"
+    }
+  }
+}

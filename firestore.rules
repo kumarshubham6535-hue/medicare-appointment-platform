@@ -1,0 +1,207 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidStringList(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || arr[0] is string);
+    }
+
+    function isValidMapList(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || arr[0] is map);
+    }
+
+    function isValidAppointment(data, userId) {
+      return data.userId == userId &&
+             data.userId == request.auth.uid &&
+             data.accessCode is string && data.accessCode.size() >= 3 && data.accessCode.size() <= 24 &&
+             data.patientName is string && data.patientName.size() >= 1 && data.patientName.size() <= 120 &&
+             data.patientAge is int && data.patientAge >= 0 && data.patientAge <= 125 &&
+             data.patientDob is string && data.patientDob.size() >= 4 && data.patientDob.size() <= 20 &&
+             data.patientPhone is string && data.patientPhone.size() >= 4 && data.patientPhone.size() <= 25 &&
+             data.language is string && data.language in ['ENGLISH', 'HINDI', 'KANNADA'] &&
+             data.procedureId is string && data.procedureId.size() >= 1 && data.procedureId.size() <= 64 &&
+             data.procedureName is string && data.procedureName.size() >= 1 && data.procedureName.size() <= 120 &&
+             data.appointmentEpochMs is int && data.appointmentEpochMs > 0 &&
+             data.department is string && data.department.size() >= 1 && data.department.size() <= 100 &&
+             data.doctorName is string && data.doctorName.size() >= 1 && data.doctorName.size() <= 100 &&
+             isValidStringList(data.medications, 25) &&
+             isValidStringList(data.conditions, 25) &&
+             data.allergies is string && data.allergies.size() <= 300 &&
+             data.pregnantStatus is string && data.pregnantStatus in ['NO', 'YES', 'NOT_APPLICABLE'] &&
+             data.mobilityNeeds is string && data.mobilityNeeds.size() <= 200 &&
+             data.portalOpened is bool &&
+             isValidStringList(data.completedItemIds, 80) &&
+             isValidStringList(data.uploadedDocuments, 30) &&
+             data.rescheduleRequested is bool &&
+             data.rescheduleReason is string && data.rescheduleReason.size() <= 400 &&
+             data.reschedulePreferredSlot is string && data.reschedulePreferredSlot.size() <= 120 &&
+             data.remindersSentCount is int && data.remindersSentCount >= 0 && data.remindersSentCount <= 100 &&
+             data.lastReminderNote is string && data.lastReminderNote.size() <= 240 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidProcedureRule(data, userId) {
+      return data.userId == userId &&
+             data.userId == request.auth.uid &&
+             data.procedureCode is string && data.procedureCode.size() >= 1 && data.procedureCode.size() <= 64 &&
+             data.procedureName is string && data.procedureName.size() >= 1 && data.procedureName.size() <= 120 &&
+             data.department is string && data.department.size() >= 1 && data.department.size() <= 100 &&
+             data.fastingNoFoodHours is int && data.fastingNoFoodHours >= 0 && data.fastingNoFoodHours <= 72 &&
+             data.fastingWaterUntilHours is int && data.fastingWaterUntilHours >= 0 && data.fastingWaterUntilHours <= 48 &&
+             data.fastingNote is string && data.fastingNote.size() <= 400 &&
+             isValidMapList(data.requiredLabs, 15) &&
+             isValidMapList(data.medicationRules, 20) &&
+             isValidStringList(data.requiredDocuments, 20) &&
+             isValidStringList(data.logistics, 20) &&
+             data.arriveEarlyMinutes is int && data.arriveEarlyMinutes >= 0 && data.arriveEarlyMinutes <= 240 &&
+             data.escortRequired is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidAuditLog(data, userId) {
+      return data.userId == userId &&
+             data.userId == request.auth.uid &&
+             data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 100 &&
+             data.procedureCode is string && data.procedureCode.size() >= 1 && data.procedureCode.size() <= 64 &&
+             data.procedureName is string && data.procedureName.size() >= 1 && data.procedureName.size() <= 120 &&
+             data.changeSummary is string && data.changeSummary.size() >= 1 && data.changeSummary.size() <= 500 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list, create, update, delete: if false;
+
+      match /appointments/{appointmentId} {
+        allow get: if isOwner(userId) && isValidId(appointmentId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(appointmentId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'accessCode', 'patientName', 'patientAge', 'patientDob',
+                           'patientPhone', 'language', 'procedureId', 'procedureName',
+                           'appointmentEpochMs', 'department', 'doctorName', 'medications',
+                           'conditions', 'allergies', 'pregnantStatus', 'mobilityNeeds',
+                           'portalOpened', 'completedItemIds', 'uploadedDocuments',
+                           'rescheduleRequested', 'rescheduleReason', 'reschedulePreferredSlot',
+                           'remindersSentCount', 'lastReminderNote', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'accessCode', 'patientName', 'patientAge', 'patientDob',
+                           'patientPhone', 'language', 'procedureId', 'procedureName',
+                           'appointmentEpochMs', 'department', 'doctorName', 'medications',
+                           'conditions', 'allergies', 'pregnantStatus', 'mobilityNeeds',
+                           'portalOpened', 'completedItemIds', 'uploadedDocuments',
+                           'rescheduleRequested', 'rescheduleReason', 'reschedulePreferredSlot',
+                           'remindersSentCount', 'lastReminderNote', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidAppointment(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(appointmentId) &&
+                         isValidAppointment(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         (
+                           // Action: Patient progress & uploads
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'portalOpened', 'completedItemIds', 'uploadedDocuments', 'language', 'updatedAt'
+                           ]) ||
+                           // Action: Reschedule request / resolution
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'rescheduleRequested', 'rescheduleReason', 'reschedulePreferredSlot',
+                             'appointmentEpochMs', 'updatedAt'
+                           ]) ||
+                           // Action: Staff reminder log
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'remindersSentCount', 'lastReminderNote', 'updatedAt'
+                           ])
+                         );
+
+        allow delete: if isOwner(userId) && isValidId(appointmentId);
+      }
+
+      match /procedure_rules/{ruleId} {
+        allow get: if isOwner(userId) && isValidId(ruleId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(ruleId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'procedureCode', 'procedureName', 'department',
+                           'fastingNoFoodHours', 'fastingWaterUntilHours', 'fastingNote',
+                           'requiredLabs', 'medicationRules', 'requiredDocuments', 'logistics',
+                           'arriveEarlyMinutes', 'escortRequired', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'procedureCode', 'procedureName', 'department',
+                           'fastingNoFoodHours', 'fastingWaterUntilHours', 'fastingNote',
+                           'requiredLabs', 'medicationRules', 'requiredDocuments', 'logistics',
+                           'arriveEarlyMinutes', 'escortRequired', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidProcedureRule(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(ruleId) &&
+                         isValidProcedureRule(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().procedureCode == existing().procedureCode &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'procedureName', 'department', 'fastingNoFoodHours',
+                           'fastingWaterUntilHours', 'fastingNote', 'requiredLabs',
+                           'medicationRules', 'requiredDocuments', 'logistics',
+                           'arriveEarlyMinutes', 'escortRequired', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(ruleId);
+      }
+
+      match /audit_logs/{logId} {
+        allow get: if isOwner(userId) && isValidId(logId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(logId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'actorName', 'procedureCode', 'procedureName',
+                           'changeSummary', 'createdAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'actorName', 'procedureCode', 'procedureName',
+                           'changeSummary', 'createdAt'
+                         ]) &&
+                         isValidAuditLog(incoming(), userId);
+
+        allow update, delete: if false;
+      }
+    }
+  }
+}

@@ -117,6 +117,7 @@ fun PreVisitAppRoot() {
 
         val plans by vm.preparationPlans.collectAsStateWithLifecycle()
         val rules by vm.rules.collectAsStateWithLifecycle()
+        val labTests by vm.labTests.collectAsStateWithLifecycle()
         val auditLogs by vm.auditLogs.collectAsStateWithLifecycle()
         val analytics by vm.staffAnalytics.collectAsStateWithLifecycle()
         val syncError by vm.syncError.collectAsStateWithLifecycle()
@@ -282,6 +283,7 @@ fun PreVisitAppRoot() {
                     } else {
                         CreateAppointmentScreen(
                             availableRules = rules,
+                            availableLabTests = labTests,
                             onCreateAppointment = { appt ->
                                 vm.createAppointment(appt) {
                                     navController.popBackStack()
@@ -301,9 +303,13 @@ fun PreVisitAppRoot() {
                     } else {
                         AdminRuleEditorScreen(
                             rules = rules,
+                            labTests = labTests,
                             auditLogs = auditLogs,
                             onSaveRule = { updatedRule, summary ->
                                 vm.saveProcedureRule(updatedRule, summary)
+                            },
+                            onSaveLabTest = { updatedTest, summary ->
+                                vm.saveLabTestDefinition(updatedTest, summary)
                             },
                             onBack = { navController.popBackStack() }
                         )

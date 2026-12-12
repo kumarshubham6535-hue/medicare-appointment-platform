@@ -8,6 +8,130 @@ object SeedData {
 
     private const val HOUR_MS = 3_600_000L
 
+    fun defaultLabTests(userId: String = "demo"): List<LabTestDefinition> = listOf(
+        LabTestDefinition(
+            id = "FBS",
+            userId = userId,
+            testCode = "FBS",
+            displayName = "Fasting Blood Sugar (FBS)",
+            aliases = listOf("FBS", "Fasting Blood Sugar", "Fasting Blood Glucose", "Fasting Glucose"),
+            fastingPolicy = FastingPolicy.REQUIRED.name,
+            // TODO: confirm exact hours with lab lead
+            fastingHours = 8,
+            waterAllowed = true,
+            collectionWindow = CollectionWindow.ANYTIME.name,
+            wakeToDrawMinHours = 0,
+            wakeToDrawMaxHours = 0,
+            requiresClinicalIndication = false,
+            patientNote = "Empty stomach required before blood draw. Plain water is allowed; avoid tea, coffee, milk, or juice."
+        ),
+        LabTestDefinition(
+            id = "GRBS",
+            userId = userId,
+            testCode = "GRBS",
+            displayName = "General Random Blood Sugar (GRBS)",
+            aliases = listOf("GRBS", "RBS", "Random Blood Sugar"),
+            fastingPolicy = FastingPolicy.NOT_REQUIRED.name,
+            fastingHours = 0,
+            waterAllowed = true,
+            collectionWindow = CollectionWindow.ANYTIME.name,
+            wakeToDrawMinHours = 0,
+            wakeToDrawMaxHours = 0,
+            requiresClinicalIndication = false,
+            patientNote = "Can be done after food at any time of day."
+        ),
+        LabTestDefinition(
+            id = "PPBS",
+            userId = userId,
+            testCode = "PPBS",
+            displayName = "Post-Prandial Blood Sugar (PPBS)",
+            aliases = listOf("PPBS", "Postprandial Blood Sugar", "Post-Meal Blood Sugar"),
+            fastingPolicy = FastingPolicy.NOT_REQUIRED.name,
+            fastingHours = 0,
+            waterAllowed = true,
+            collectionWindow = CollectionWindow.ANYTIME.name,
+            wakeToDrawMinHours = 0,
+            wakeToDrawMaxHours = 0,
+            requiresClinicalIndication = false,
+            patientNote = "Done after food (typically 2 hours after starting your regular meal). No fasting needed."
+        ),
+        LabTestDefinition(
+            id = "HbA1c",
+            userId = userId,
+            testCode = "HbA1c",
+            displayName = "HbA1c (Glycated Hemoglobin)",
+            aliases = listOf("HbA1c", "A1C", "Glycosylated Hemoglobin", "3-Month Sugar"),
+            fastingPolicy = FastingPolicy.NOT_REQUIRED.name,
+            fastingHours = 0,
+            waterAllowed = true,
+            collectionWindow = CollectionWindow.ANYTIME.name,
+            wakeToDrawMinHours = 0,
+            wakeToDrawMaxHours = 0,
+            requiresClinicalIndication = false,
+            patientNote = "Can be done after food; reflects average blood sugar over the past 2–3 months."
+        ),
+        LabTestDefinition(
+            id = "CBC",
+            userId = userId,
+            testCode = "CBC",
+            displayName = "Complete Blood Count (CBC)",
+            aliases = listOf("CBC", "Complete Blood Count", "Hemogram", "CBP"),
+            fastingPolicy = FastingPolicy.NOT_REQUIRED.name,
+            fastingHours = 0,
+            waterAllowed = true,
+            collectionWindow = CollectionWindow.ANYTIME.name,
+            wakeToDrawMinHours = 0,
+            wakeToDrawMaxHours = 0,
+            requiresClinicalIndication = false,
+            patientNote = "Routine blood test with no special fasting or timing conditions."
+        ),
+        LabTestDefinition(
+            id = "THYROID_PROFILE",
+            userId = userId,
+            testCode = "THYROID_PROFILE",
+            displayName = "Thyroid Profile (TSH, T3, T4)",
+            aliases = listOf("THYROID_PROFILE", "Thyroid Panel", "TSH", "TFT", "Thyroid Function Test"),
+            fastingPolicy = FastingPolicy.PATIENT_DEPENDENT.name,
+            fastingHours = 0,
+            waterAllowed = true,
+            collectionWindow = CollectionWindow.MORNING_AFTER_WAKE.name,
+            wakeToDrawMinHours = 1,
+            wakeToDrawMaxHours = 2,
+            requiresClinicalIndication = false,
+            patientNote = "Whether to eat before or after depends on your personal health and thyroid medicine — please confirm with your doctor or lab."
+        ),
+        LabTestDefinition(
+            id = "LFT",
+            userId = userId,
+            testCode = "LFT",
+            displayName = "Liver Function Test (LFT)",
+            aliases = listOf("LFT", "Liver Function Test", "Hepatic Panel"),
+            fastingPolicy = FastingPolicy.NOT_REQUIRED.name,
+            fastingHours = 0,
+            waterAllowed = true,
+            collectionWindow = CollectionWindow.ANYTIME.name,
+            wakeToDrawMinHours = 0,
+            wakeToDrawMaxHours = 0,
+            requiresClinicalIndication = true,
+            patientNote = "Routine blood draw with no special fasting; bring your doctor's clinical indication for ordering this test."
+        ),
+        LabTestDefinition(
+            id = "KFT",
+            userId = userId,
+            testCode = "KFT",
+            displayName = "Kidney Function Test (KFT)",
+            aliases = listOf("KFT", "RFT", "Renal Function Test", "Kidney Function Test"),
+            fastingPolicy = FastingPolicy.NOT_REQUIRED.name,
+            fastingHours = 0,
+            waterAllowed = true,
+            collectionWindow = CollectionWindow.ANYTIME.name,
+            wakeToDrawMinHours = 0,
+            wakeToDrawMaxHours = 0,
+            requiresClinicalIndication = true,
+            patientNote = "Routine blood draw with no special fasting; bring your doctor's clinical indication for ordering this test."
+        )
+    )
+
     fun defaultProcedureRules(userId: String = "demo"): List<ProcedureRule> = listOf(
         ProcedureRule(
             id = "endoscopy",
@@ -23,13 +147,22 @@ object SeedData {
                     labName = "Complete Blood Count (CBC)",
                     deadlineDaysBefore = 5,
                     conditionFilter = "ALL",
-                    details = "Required within 5 days before sedation."
+                    details = "Required within 5 days before sedation.",
+                    testCode = "CBC"
                 ).toMap(),
                 LabRequirement(
-                    labName = "Fasting Blood Glucose & HbA1c",
+                    labName = "Fasting Blood Sugar (FBS)",
                     deadlineDaysBefore = 3,
                     conditionFilter = "Diabetes",
-                    details = "Recent glucose check helps adjust fasting sedation safely."
+                    details = "Recent fasting blood sugar helps adjust fasting sedation safely.",
+                    testCode = "FBS"
+                ).toMap(),
+                LabRequirement(
+                    labName = "HbA1c (Glycated Hemoglobin)",
+                    deadlineDaysBefore = 3,
+                    conditionFilter = "Diabetes",
+                    details = "Recent 3-month glucose control check prior to sedation.",
+                    testCode = "HbA1c"
                 ).toMap()
             ),
             medicationRules = listOf(
@@ -273,9 +406,9 @@ object SeedData {
             procedureCode = "fasting_blood_test",
             procedureName = "Fasting Blood Test Panel",
             department = "Pathology & Lab",
-            fastingNoFoodHours = 10,
+            fastingNoFoodHours = 0,
             fastingWaterUntilHours = 0,
-            fastingNote = "No food, tea, coffee, or juice for 10 hours. Plain water is encouraged.",
+            fastingNote = "Fasting depends on the specific lab tests selected for your visit.",
             requiredLabs = emptyList(),
             medicationRules = listOf(
                 MedicationRule(

@@ -70,6 +70,25 @@ function validRulePayload(uid, createdAt) {
   };
 }
 
+function validLabTestPayload(uid, createdAt) {
+  return {
+    userId: uid,
+    testCode: "FBS",
+    displayName: "Fasting Blood Sugar (FBS)",
+    aliases: ["FBS", "Fasting Blood Sugar"],
+    fastingPolicy: "REQUIRED",
+    fastingHours: 8,
+    waterAllowed: true,
+    collectionWindow: "ANYTIME",
+    wakeToDrawMinHours: 0,
+    wakeToDrawMaxHours: 0,
+    requiresClinicalIndication: false,
+    patientNote: "Empty stomach required. Plain water allowed.",
+    createdAt,
+    updatedAt: createdAt,
+  };
+}
+
 before(async () => {
   const rules = fs.readFileSync("./firestore.rules", "utf8");
   testEnv = await initializeTestEnvironment({
@@ -104,6 +123,7 @@ test("Unauthenticated users cannot read or write appointments, rules, or audit l
     )
   );
   await assertFails(unauthDb.collection("users").doc(ALICE_UID).collection("procedure_rules").get());
+  await assertFails(unauthDb.collection("users").doc(ALICE_UID).collection("lab_tests").get());
   await assertFails(unauthDb.collection("users").doc(ALICE_UID).collection("audit_logs").get());
 });
 
@@ -218,4 +238,83 @@ test("Procedure rules support create/update and audit logs are strictly append-o
   // Audit logs cannot be updated or deleted
   await assertFails(logRef.update({ changeSummary: "Tampered" }));
   await assertFails(logRef.delete());
+});
+
+test("Lab Test Catalog supports owner CRUD with strict validation, cross-user isolation, and Appointment.testCodes", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const created = new Date(Date.now() - 5000);
+
+  // Appointment with testCodes succeeds
+  const panelApptRef = aliceDb.collection("users").doc(ALICE_UID).collection("appointments").doc("appt_panel");
+  await assertSucceeds(
+    panelApptRef.set({
+      ...validAppointmentPayload(ALICE_UID, created),
+      procedureId: "fasting_blood_test",
+      procedureName: "Fasting Blood Test Panel",
+      testCodes: ["FBS", "HbA1c", "THYROID_PROFILE"],
+    })
+  );
+
+  // Owner creates and updates a LabTestDefinition
+  const testRef = aliceDb.collection("users").doc(ALICE_UID).collection("lab_tests").doc("FBS");
+  await assertSucceeds(testRef.set(validLabTestPayload(ALICE_UID, created)));
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).collection("lab_tests").get());
+  await assertSucceeds(
+    testRef.update({
+      fastingHours: 10,
+      patientNote: "Updated after lab lead review.",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Reject immutable testCode change on update
+  await assertFails(
+    testRef.update({
+      testCode: "MUTATED",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Reject invalid fastingPolicy enum
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("lab_tests").doc("BAD_ENUM").set({
+      ...validLabTestPayload(ALICE_UID, created),
+      testCode: "BAD_ENUM",
+      fastingPolicy: "MAYBE",
+    })
+  );
+
+  // Reject wakeToDrawMaxHours < wakeToDrawMinHours
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("lab_tests").doc("BAD_WAKE").set({
+      ...validLabTestPayload(ALICE_UID, created),
+      testCode: "BAD_WAKE",
+      collectionWindow: "MORNING_AFTER_WAKE",
+      wakeToDrawMinHours: 3,
+      wakeToDrawMaxHours: 1,
+    })
+  );
+
+  // Reject ghost id field on create
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("lab_tests").doc("GHOST").set({
+      ...validLabTestPayload(ALICE_UID, created),
+      testCode: "GHOST",
+      id: "GHOST",
+    })
+  );
+
+  // Cross-user isolation: Bob cannot read or mutate Alice's lab_tests
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("lab_tests").get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("lab_tests").doc("FBS").get());
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("lab_tests").doc("FBS").update({
+      fastingHours: 12,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Owner can delete
+  await assertSucceeds(testRef.delete());
 });

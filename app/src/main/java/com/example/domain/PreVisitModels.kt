@@ -55,27 +55,109 @@ enum class RiskSeverity {
     WARNING
 }
 
+enum class FastingPolicy(val label: String) {
+    REQUIRED("Fasting Required"),
+    NOT_REQUIRED("No Fasting Needed"),
+    PATIENT_DEPENDENT("Confirm with Doctor/Lab");
+
+    companion object {
+        fun fromRaw(raw: String?): FastingPolicy =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: NOT_REQUIRED
+    }
+}
+
+enum class CollectionWindow(val label: String) {
+    ANYTIME("Anytime"),
+    MORNING_AFTER_WAKE("Morning (After Waking)");
+
+    companion object {
+        fun fromRaw(raw: String?): CollectionWindow =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: ANYTIME
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class LabTestDefinition(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val testCode: String = "",
+    val displayName: String = "",
+    val aliases: List<String> = emptyList(),
+    val fastingPolicy: String = FastingPolicy.NOT_REQUIRED.name,
+    val fastingHours: Int = 0,
+    val waterAllowed: Boolean = true,
+    val collectionWindow: String = CollectionWindow.ANYTIME.name,
+    val wakeToDrawMinHours: Int = 0,
+    val wakeToDrawMaxHours: Int = 0,
+    val requiresClinicalIndication: Boolean = false,
+    val patientNote: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun parsedFastingPolicy(): FastingPolicy = FastingPolicy.fromRaw(fastingPolicy)
+    fun parsedCollectionWindow(): CollectionWindow = CollectionWindow.fromRaw(collectionWindow)
+
+    fun toMap(): Map<String, Any> = mapOf(
+        "userId" to userId,
+        "testCode" to testCode,
+        "displayName" to displayName,
+        "aliases" to aliases,
+        "fastingPolicy" to fastingPolicy,
+        "fastingHours" to fastingHours,
+        "waterAllowed" to waterAllowed,
+        "collectionWindow" to collectionWindow,
+        "wakeToDrawMinHours" to wakeToDrawMinHours,
+        "wakeToDrawMaxHours" to wakeToDrawMaxHours,
+        "requiresClinicalIndication" to requiresClinicalIndication,
+        "patientNote" to patientNote
+    )
+
+    companion object {
+        fun fromMap(map: Map<*, *>): LabTestDefinition = LabTestDefinition(
+            id = map["id"] as? String ?: (map["testCode"] as? String ?: ""),
+            userId = map["userId"] as? String ?: "",
+            testCode = map["testCode"] as? String ?: "",
+            displayName = map["displayName"] as? String ?: "",
+            aliases = (map["aliases"] as? List<*>)?.mapNotNull { it as? String } ?: emptyList(),
+            fastingPolicy = map["fastingPolicy"] as? String ?: FastingPolicy.NOT_REQUIRED.name,
+            fastingHours = (map["fastingHours"] as? Number)?.toInt() ?: 0,
+            waterAllowed = map["waterAllowed"] as? Boolean ?: true,
+            collectionWindow = map["collectionWindow"] as? String ?: CollectionWindow.ANYTIME.name,
+            wakeToDrawMinHours = (map["wakeToDrawMinHours"] as? Number)?.toInt() ?: 0,
+            wakeToDrawMaxHours = (map["wakeToDrawMaxHours"] as? Number)?.toInt() ?: 0,
+            requiresClinicalIndication = map["requiresClinicalIndication"] as? Boolean ?: false,
+            patientNote = map["patientNote"] as? String ?: ""
+        )
+    }
+}
+
 @Keep
 @IgnoreExtraProperties
 data class LabRequirement(
     val labName: String = "",
     val deadlineDaysBefore: Int = 7,
     val conditionFilter: String = "ALL",
-    val details: String = ""
+    val details: String = "",
+    val testCode: String? = null
 ) {
-    fun toMap(): Map<String, Any> = mapOf(
-        "labName" to labName,
-        "deadlineDaysBefore" to deadlineDaysBefore,
-        "conditionFilter" to conditionFilter,
-        "details" to details
-    )
+    fun toMap(): Map<String, Any> = buildMap {
+        put("labName", labName)
+        put("deadlineDaysBefore", deadlineDaysBefore)
+        put("conditionFilter", conditionFilter)
+        put("details", details)
+        if (!testCode.isNullOrBlank()) {
+            put("testCode", testCode)
+        }
+    }
 
     companion object {
         fun fromMap(map: Map<*, *>): LabRequirement = LabRequirement(
             labName = map["labName"] as? String ?: "",
             deadlineDaysBefore = (map["deadlineDaysBefore"] as? Number)?.toInt() ?: 7,
             conditionFilter = map["conditionFilter"] as? String ?: "ALL",
-            details = map["details"] as? String ?: ""
+            details = map["details"] as? String ?: "",
+            testCode = (map["testCode"] as? String)?.takeIf { it.isNotBlank() }
         )
     }
 }
@@ -142,6 +224,7 @@ data class Appointment(
     val language: String = PatientLanguage.ENGLISH.name,
     val procedureId: String = "",
     val procedureName: String = "",
+    val testCodes: List<String> = emptyList(),
     val appointmentEpochMs: Long = 0L,
     val department: String = "",
     val doctorName: String = "",

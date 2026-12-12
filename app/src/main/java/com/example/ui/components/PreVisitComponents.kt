@@ -355,6 +355,14 @@ fun FastingCountdownCard(
                         }
                     }
                 }
+                if (fastingWindow.fastingNote.isNotBlank()) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = fastingWindow.fastingNote,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFFE0F2FE)
+                    )
+                }
             }
         }
     }

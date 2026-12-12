@@ -61,6 +61,7 @@ service cloud.firestore {
              data.reschedulePreferredSlot is string && data.reschedulePreferredSlot.size() <= 120 &&
              data.remindersSentCount is int && data.remindersSentCount >= 0 && data.remindersSentCount <= 100 &&
              data.lastReminderNote is string && data.lastReminderNote.size() <= 240 &&
+             (!('testCodes' in data) || isValidStringList(data.testCodes, 20)) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -80,6 +81,26 @@ service cloud.firestore {
              isValidStringList(data.logistics, 20) &&
              data.arriveEarlyMinutes is int && data.arriveEarlyMinutes >= 0 && data.arriveEarlyMinutes <= 240 &&
              data.escortRequired is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidLabTestDefinition(data, userId) {
+      return data.userId == userId &&
+             data.userId == request.auth.uid &&
+             data.testCode is string && data.testCode.size() >= 1 && data.testCode.size() <= 64 &&
+             data.testCode.matches('^[a-zA-Z0-9_\\-]+$') &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+             isValidStringList(data.aliases, 15) &&
+             data.fastingPolicy is string && data.fastingPolicy in ['REQUIRED', 'NOT_REQUIRED', 'PATIENT_DEPENDENT'] &&
+             data.fastingHours is int && data.fastingHours >= 0 && data.fastingHours <= 72 &&
+             data.waterAllowed is bool &&
+             data.collectionWindow is string && data.collectionWindow in ['ANYTIME', 'MORNING_AFTER_WAKE'] &&
+             data.wakeToDrawMinHours is int && data.wakeToDrawMinHours >= 0 && data.wakeToDrawMinHours <= 12 &&
+             data.wakeToDrawMaxHours is int && data.wakeToDrawMaxHours >= 0 && data.wakeToDrawMaxHours <= 12 &&
+             data.wakeToDrawMaxHours >= data.wakeToDrawMinHours &&
+             data.requiresClinicalIndication is bool &&
+             data.patientNote is string && data.patientNote.size() <= 400 &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -115,7 +136,7 @@ service cloud.firestore {
                          ]) &&
                          incoming().keys().hasOnly([
                            'userId', 'accessCode', 'patientName', 'patientAge', 'patientDob',
-                           'patientPhone', 'language', 'procedureId', 'procedureName',
+                           'patientPhone', 'language', 'procedureId', 'procedureName', 'testCodes',
                            'appointmentEpochMs', 'department', 'doctorName', 'medications',
                            'conditions', 'allergies', 'pregnantStatus', 'mobilityNeeds',
                            'portalOpened', 'completedItemIds', 'uploadedDocuments',
@@ -182,6 +203,42 @@ service cloud.firestore {
                          ]);
 
         allow delete: if isOwner(userId) && isValidId(ruleId);
+      }
+
+      match /lab_tests/{testId} {
+        allow get: if isOwner(userId) && isValidId(testId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(testId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'testCode', 'displayName', 'aliases', 'fastingPolicy',
+                           'fastingHours', 'waterAllowed', 'collectionWindow',
+                           'wakeToDrawMinHours', 'wakeToDrawMaxHours',
+                           'requiresClinicalIndication', 'patientNote', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'testCode', 'displayName', 'aliases', 'fastingPolicy',
+                           'fastingHours', 'waterAllowed', 'collectionWindow',
+                           'wakeToDrawMinHours', 'wakeToDrawMaxHours',
+                           'requiresClinicalIndication', 'patientNote', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidLabTestDefinition(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(testId) &&
+                         isValidLabTestDefinition(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().testCode == existing().testCode &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'displayName', 'aliases', 'fastingPolicy', 'fastingHours',
+                           'waterAllowed', 'collectionWindow', 'wakeToDrawMinHours',
+                           'wakeToDrawMaxHours', 'requiresClinicalIndication',
+                           'patientNote', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(testId);
       }
 
       match /audit_logs/{logId} {

@@ -8,6 +8,7 @@ import com.example.data.PreVisitFirestoreRepository
 import com.example.domain.Appointment
 import com.example.domain.AuditLog
 import com.example.domain.ChecklistItem
+import com.example.domain.LabTestDefinition
 import com.example.domain.PatientLanguage
 import com.example.domain.PatientPreparationPlan
 import com.example.domain.PreparationRuleEngine
@@ -52,6 +53,7 @@ class PreVisitViewModel(
 
     private val localAppointments = MutableStateFlow(SeedData.defaultAppointments("demo"))
     private val localRules = MutableStateFlow(SeedData.defaultProcedureRules("demo"))
+    private val localLabTests = MutableStateFlow(SeedData.defaultLabTests("demo"))
     private val localAuditLogs = MutableStateFlow(SeedData.defaultAuditLogs("demo"))
 
     private val _syncError = MutableStateFlow<String?>(null)
@@ -123,16 +125,39 @@ class PreVisitViewModel(
             localAuditLogs.asStateFlow()
         }
 
+    val labTests: StateFlow<List<LabTestDefinition>> =
+        if (currentUserId != null && firestoreRepository != null) {
+            firestoreRepository.observeLabTests()
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    _syncError.value = (firestoreError ?: error).localizedMessage ?: "Failed to sync lab test catalog"
+                    emit(localLabTests.value)
+                }
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), localLabTests.value)
+        } else {
+            localLabTests.asStateFlow()
+        }
+
     val preparationPlans: StateFlow<List<PatientPreparationPlan>> =
-        combine(appointments, rules) { apptList, ruleList ->
+        combine(appointments, rules, labTests) { apptList, ruleList, labTestList ->
             val ruleMap = ruleList.associateBy { it.procedureCode }
             val fallbackRules = SeedData.defaultProcedureRules().associateBy { it.procedureCode }
+            val mergedLabCatalog = SeedData.defaultLabTests().associateBy { it.testCode } +
+                labTestList.associateBy { it.testCode }
             val now = System.currentTimeMillis()
             apptList.map { appt ->
                 val rule = ruleMap[appt.procedureId]
                     ?: fallbackRules[appt.procedureId]
                     ?: fallbackRules.values.first()
-                PreparationRuleEngine.generatePlan(appt, rule, now)
+                PreparationRuleEngine.generatePlan(
+                    appointment = appt,
+                    rule = rule,
+                    nowEpochMs = now,
+                    labTestCatalog = mergedLabCatalog
+                )
             }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
@@ -378,6 +403,46 @@ class PreVisitViewModel(
             )
             localAuditLogs.value = listOf(log) + localAuditLogs.value
             _snackbarMessage.value = "Saved rule for ${updatedRule.procedureName}."
+            onSaved()
+        }
+    }
+
+    fun saveLabTestDefinition(
+        updatedTest: LabTestDefinition,
+        changeSummary: String,
+        onSaved: () -> Unit = {}
+    ) {
+        val actor = currentUserDisplayName?.takeIf { it.isNotBlank() } ?: "Clinical Coordinator"
+        if (currentUserId != null && firestoreRepository != null) {
+            viewModelScope.launch {
+                val res = firestoreRepository.updateLabTestDefinition(updatedTest, actor, changeSummary)
+                res.onSuccess {
+                    _snackbarMessage.value = "Saved lab test ${updatedTest.displayName} & recorded audit entry."
+                    onSaved()
+                }.onFailure { e ->
+                    _snackbarMessage.value = e.localizedMessage ?: "Failed to save lab test."
+                }
+            }
+        } else {
+            val cleanCode = updatedTest.testCode.trim()
+            val normalized = updatedTest.copy(id = updatedTest.id.ifBlank { cleanCode }, testCode = cleanCode)
+            val existingIdx = localLabTests.value.indexOfFirst { it.testCode.equals(cleanCode, ignoreCase = true) }
+            localLabTests.value = if (existingIdx >= 0) {
+                localLabTests.value.toMutableList().apply { set(existingIdx, normalized) }
+            } else {
+                localLabTests.value + normalized
+            }
+            val log = AuditLog(
+                id = "audit_${System.currentTimeMillis()}",
+                userId = "demo",
+                actorName = actor,
+                procedureCode = cleanCode,
+                procedureName = "Lab Test: ${normalized.displayName}",
+                changeSummary = changeSummary,
+                createdAt = Timestamp.now()
+            )
+            localAuditLogs.value = listOf(log) + localAuditLogs.value
+            _snackbarMessage.value = "Saved lab test ${normalized.displayName}."
             onSaved()
         }
     }

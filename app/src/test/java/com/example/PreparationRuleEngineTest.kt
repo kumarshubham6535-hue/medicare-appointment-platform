@@ -1,11 +1,14 @@
 package com.example
 
+import com.example.domain.Appointment
 import com.example.domain.ChecklistCategory
 import com.example.domain.PreparationRuleEngine
 import com.example.domain.ReadinessStatus
 import com.example.domain.RiskSeverity
 import com.example.domain.SeedData
+import com.example.domain.TimelinePhase
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.TimeZone
@@ -14,6 +17,28 @@ class PreparationRuleEngineTest {
 
     private val utc = TimeZone.getTimeZone("UTC")
     private val fixedNow = 1_765_400_000_000L
+    private val labPanelApptTime = fixedNow + 24 * 3_600_000L
+
+    private fun sampleLabPanelAppointment(
+        testCodes: List<String>,
+        conditions: List<String> = emptyList()
+    ): Appointment = Appointment(
+        id = "appt_lab_test",
+        userId = "test",
+        accessCode = "PV-9999",
+        patientName = "Priya Sharma",
+        patientAge = 44,
+        patientDob = "1982-05-14",
+        patientPhone = "9876543210",
+        procedureId = "fasting_blood_test",
+        procedureName = "Fasting Blood Test Panel",
+        testCodes = testCodes,
+        appointmentEpochMs = labPanelApptTime,
+        department = "Pathology & Lab",
+        doctorName = "Dr. Ananya Sharma",
+        conditions = conditions,
+        portalOpened = true
+    )
 
     @Test
     fun `diabetic patient on insulin for endoscopy gets doctor-confirmation insulin rule and exact fasting cutoff`() {
@@ -85,4 +110,145 @@ class PreparationRuleEngineTest {
         assertEquals(ReadinessStatus.READY, plan.readinessStatus)
         assertEquals(100, plan.readinessPercent)
     }
+
+    @Test
+    fun `FBS-only visit derives 8h fasting with plain water allowed and no water cutoff item`() {
+        val rules = SeedData.defaultProcedureRules("test").associateBy { it.procedureCode }
+        val appt = sampleLabPanelAppointment(testCodes = listOf("FBS"))
+        val plan = PreparationRuleEngine.generatePlan(appt, rules.getValue("fasting_blood_test"), fixedNow, utc)
+
+        assertTrue(plan.fastingWindow.hasFasting)
+        assertEquals(appt.appointmentEpochMs - 8 * 3_600_000L, plan.fastingWindow.stopFoodEpochMs)
+        assertEquals("Allowed until check-in", plan.fastingWindow.formattedStopWater)
+
+        val fastingItems = plan.items.filter { it.category == ChecklistCategory.FASTING }
+        assertEquals(1, fastingItems.size)
+        assertTrue(fastingItems.first().detail.contains("Fasting Blood Sugar (FBS)"))
+        assertFalse(fastingItems.any { it.title.contains("Stop drinking water", ignoreCase = true) })
+    }
+
+    @Test
+    fun `HbA1c-only visit requires no fasting and shows explicit no fasting needed info item`() {
+        val rules = SeedData.defaultProcedureRules("test").associateBy { it.procedureCode }
+        val appt = sampleLabPanelAppointment(testCodes = listOf("HbA1c"))
+        val plan = PreparationRuleEngine.generatePlan(appt, rules.getValue("fasting_blood_test"), fixedNow, utc)
+
+        assertFalse(plan.fastingWindow.hasFasting)
+        assertTrue(plan.items.none { it.category == ChecklistCategory.FASTING })
+        assertTrue(
+            plan.items.any {
+                it.title.contains("No fasting needed", ignoreCase = true) &&
+                    it.title.contains("HbA1c", ignoreCase = true)
+            }
+        )
+    }
+
+    @Test
+    fun `CBC-only visit requires no fasting and shows routine no-fasting info item`() {
+        val rules = SeedData.defaultProcedureRules("test").associateBy { it.procedureCode }
+        val appt = sampleLabPanelAppointment(testCodes = listOf("CBC"))
+        val plan = PreparationRuleEngine.generatePlan(appt, rules.getValue("fasting_blood_test"), fixedNow, utc)
+
+        assertFalse(plan.fastingWindow.hasFasting)
+        assertTrue(plan.items.none { it.category == ChecklistCategory.FASTING })
+        assertTrue(
+            plan.items.any {
+                it.title.contains("No fasting needed", ignoreCase = true) &&
+                    it.title.contains("Complete Blood Count (CBC)", ignoreCase = true)
+            }
+        )
+        assertTrue(plan.riskFlags.none { it.severity == RiskSeverity.CRITICAL })
+    }
+
+    @Test
+    fun `Thyroid visit generates morning after wake window and patient-dependent confirm note`() {
+        val rules = SeedData.defaultProcedureRules("test").associateBy { it.procedureCode }
+        val appt = sampleLabPanelAppointment(testCodes = listOf("THYROID_PROFILE"))
+        val plan = PreparationRuleEngine.generatePlan(appt, rules.getValue("fasting_blood_test"), fixedNow, utc)
+
+        assertFalse(plan.fastingWindow.hasFasting)
+        val confirmItem = plan.items.firstOrNull {
+            it.category == ChecklistCategory.FASTING &&
+                it.title.contains("Confirm food timing", ignoreCase = true)
+        }
+        assertTrue("Expected patient-dependent fasting confirmation item", confirmItem != null)
+        assertTrue(confirmItem!!.requiresDoctorConfirmation)
+        assertTrue(confirmItem.detail.contains("confirm with your doctor or lab", ignoreCase = true))
+
+        val morningItem = plan.items.firstOrNull {
+            it.phase == TimelinePhase.MORNING_OF &&
+                it.title.contains("1 to 2 hours after waking up", ignoreCase = true)
+        }
+        assertTrue("Expected MORNING_AFTER_WAKE item", morningItem != null)
+        assertTrue(morningItem!!.formattedDueTime.contains("Wake"))
+    }
+
+    @Test
+    fun `CBC plus FBS plus Thyroid combined visit uses strictest fasting in one combined instruction listing FBS`() {
+        val rules = SeedData.defaultProcedureRules("test").associateBy { it.procedureCode }
+        val appt = sampleLabPanelAppointment(testCodes = listOf("CBC", "FBS", "THYROID_PROFILE"))
+        val plan = PreparationRuleEngine.generatePlan(appt, rules.getValue("fasting_blood_test"), fixedNow, utc)
+
+        // Strictest fasting policy wins: FBS REQUIRED (8h) > Thyroid PATIENT_DEPENDENT > CBC NOT_REQUIRED
+        assertTrue(plan.fastingWindow.hasFasting)
+        assertEquals(appt.appointmentEpochMs - 8 * 3_600_000L, plan.fastingWindow.stopFoodEpochMs)
+
+        // Exactly ONE combined fasting instruction listing which test caused it
+        val fastingItems = plan.items.filter { it.category == ChecklistCategory.FASTING }
+        assertEquals(1, fastingItems.size)
+        assertTrue(fastingItems.first().detail.contains("Fasting Blood Sugar (FBS)"))
+
+        // Thyroid morning window & CBC no-fasting info items are also present
+        assertTrue(plan.items.any { it.title.contains("1 to 2 hours after waking up", ignoreCase = true) })
+        assertTrue(plan.items.any { it.title.contains("No fasting needed for Complete Blood Count (CBC)", ignoreCase = true) })
+    }
+
+    @Test
+    fun `endoscopy plus FBS enforces the stricter of procedure fasting and test fasting`() {
+        val rules = SeedData.defaultProcedureRules("test").associateBy { it.procedureCode }
+        val endoscopyRule = rules.getValue("endoscopy")
+        val ramesh = SeedData.defaultAppointments("test", fixedNow).first { it.id == "appt_ramesh_endoscopy" }
+
+        // Default catalog: endoscopy (8h food, 2h water cutoff) + FBS (8h food, water allowed) + HbA1c (no fasting)
+        val defaultPlan = PreparationRuleEngine.generatePlan(ramesh, endoscopyRule, fixedNow, utc)
+        assertEquals(ramesh.appointmentEpochMs - 8 * 3_600_000L, defaultPlan.fastingWindow.stopFoodEpochMs)
+        assertEquals(ramesh.appointmentEpochMs - 2 * 3_600_000L, defaultPlan.fastingWindow.stopWaterEpochMs)
+        // Verify split endoscopy labs include both FBS and HbA1c separately
+        assertTrue(defaultPlan.items.any { it.title.contains("Fasting Blood Sugar (FBS)") })
+        assertTrue(defaultPlan.items.any { it.title.contains("No fasting needed for HbA1c") })
+
+        // Custom catalog where FBS is configured to 12h: 12h test food cutoff wins over 8h endoscopy, while 2h water cutoff from endoscopy is preserved
+        val catalog12hFbs = SeedData.defaultLabTests("test").associateBy { it.testCode }.toMutableMap().apply {
+            this["FBS"] = getValue("FBS").copy(fastingHours = 12)
+        }
+        val stricterPlan = PreparationRuleEngine.generatePlan(ramesh, endoscopyRule, fixedNow, utc, catalog12hFbs)
+        assertEquals(ramesh.appointmentEpochMs - 12 * 3_600_000L, stricterPlan.fastingWindow.stopFoodEpochMs)
+        assertEquals(ramesh.appointmentEpochMs - 2 * 3_600_000L, stricterPlan.fastingWindow.stopWaterEpochMs)
+        val foodItem = stricterPlan.items.first { it.id == "fasting_food_endoscopy" }
+        assertTrue(foodItem.detail.contains("Upper GI Endoscopy"))
+        assertTrue(foodItem.detail.contains("Fasting Blood Sugar (FBS)"))
+    }
+
+    @Test
+    fun `LFT without clinical indication requires no fasting and flags missing clinical indication`() {
+        val rules = SeedData.defaultProcedureRules("test").associateBy { it.procedureCode }
+        val appt = sampleLabPanelAppointment(testCodes = listOf("LFT"), conditions = emptyList())
+        val plan = PreparationRuleEngine.generatePlan(appt, rules.getValue("fasting_blood_test"), fixedNow, utc)
+
+        assertFalse(plan.fastingWindow.hasFasting)
+        assertTrue(plan.items.any { it.title.contains("No fasting needed for Liver Function Test (LFT)", ignoreCase = true) })
+        val indicationItem = plan.items.firstOrNull {
+            it.title.contains("Confirm clinical indication", ignoreCase = true) &&
+                it.title.contains("LFT", ignoreCase = true)
+        }
+        assertTrue("Expected clinical indication confirmation item for LFT", indicationItem != null)
+        assertTrue(indicationItem!!.requiresDoctorConfirmation)
+        assertTrue(
+            plan.riskFlags.any {
+                it.severity == RiskSeverity.WARNING &&
+                    it.reason.contains("clinical indication", ignoreCase = true)
+            }
+        )
+    }
 }
+

@@ -52,24 +52,114 @@ object PreparationRuleEngine {
         appointment: Appointment,
         rule: ProcedureRule,
         nowEpochMs: Long = System.currentTimeMillis(),
-        timeZone: TimeZone = TimeZone.getDefault()
+        timeZone: TimeZone = TimeZone.getDefault(),
+        labTestCatalog: Map<String, LabTestDefinition> = SeedData.defaultLabTests().associateBy { it.testCode }
     ): PatientPreparationPlan {
         val apptMs = appointment.appointmentEpochMs
         val completedSet = appointment.completedItemIds.toSet()
         val items = mutableListOf<ChecklistItem>()
 
-        // 1. Fasting Window Items
-        val stopFoodMs = apptMs - rule.fastingNoFoodHours * HOUR_MS
-        val stopWaterMs = apptMs - rule.fastingWaterUntilHours * HOUR_MS
-        val hasFasting = rule.fastingNoFoodHours > 0
+        val normalizedConditions = appointment.conditions.map { it.trim().lowercase(Locale.ENGLISH) }
+        val normalizedMeds = appointment.medications.map { it.trim().lowercase(Locale.ENGLISH) }
+        val hasRecordedClinicalIndication = normalizedConditions.any { it.isNotEmpty() && it != "none" }
+
+        // Lookup table keyed by normalized uppercase testCode
+        val catalogByUpperCode = labTestCatalog.entries.associate { (k, v) ->
+            k.trim().uppercase(Locale.ENGLISH) to v
+        }
+
+        // Determine applicable procedure-level pre-visit labs first so we can link their testCodes
+        val applicableLabs = rule.parsedLabs().mapIndexedNotNull { idx, lab ->
+            val filter = lab.conditionFilter.trim().lowercase(Locale.ENGLISH)
+            val applies = filter.isEmpty() ||
+                filter == "all" ||
+                normalizedConditions.any { it.contains(filter) || filter.contains(it) } ||
+                (filter.contains("kidney") && appointment.patientAge >= 60)
+            if (applies) idx to lab else null
+        }
+
+        // Collect all unique linked LabTestDefinitions (from applicable LabRequirements + Appointment.testCodes)
+        val linkedTestsMap = LinkedHashMap<String, LabTestDefinition>()
+        applicableLabs.forEach { (_, lab) ->
+            val code = lab.testCode?.trim()?.uppercase(Locale.ENGLISH)
+            if (!code.isNullOrEmpty()) {
+                catalogByUpperCode[code]?.let { linkedTestsMap.putIfAbsent(code, it) }
+            }
+        }
+        appointment.testCodes.forEach { rawCode ->
+            val code = rawCode.trim().uppercase(Locale.ENGLISH)
+            if (code.isNotEmpty()) {
+                catalogByUpperCode[code]?.let { linkedTestsMap.putIfAbsent(code, it) }
+            }
+        }
+        val linkedTests = linkedTestsMap.values.toList()
+
+        // 1. Combined Fasting Resolution (strictest of procedure-level fasting and all linked lab tests)
+        // Precedence across tests: REQUIRED > PATIENT_DEPENDENT > NOT_REQUIRED
+        val procedureRequiresFasting = rule.fastingNoFoodHours > 0
+        val procedureFoodHours = rule.fastingNoFoodHours.coerceAtLeast(0)
+        val procedureWaterHours = if (procedureRequiresFasting) rule.fastingWaterUntilHours.coerceAtLeast(0) else 0
+
+        val requiredFastingTests = linkedTests.filter {
+            it.parsedFastingPolicy() == FastingPolicy.REQUIRED && it.fastingHours > 0
+        }
+        val patientDependentTests = linkedTests.filter {
+            it.parsedFastingPolicy() == FastingPolicy.PATIENT_DEPENDENT
+        }
+        val notRequiredTests = linkedTests.filter {
+            it.parsedFastingPolicy() == FastingPolicy.NOT_REQUIRED
+        }
+
+        val maxTestFoodHours = requiredFastingTests.maxOfOrNull { it.fastingHours } ?: 0
+        val waterDisallowedTests = requiredFastingTests.filter { !it.waterAllowed }
+        val maxTestWaterHours = waterDisallowedTests.maxOfOrNull { it.fastingHours } ?: 0
+
+        val hasFasting = procedureRequiresFasting || requiredFastingTests.isNotEmpty()
+        val effectiveFoodHours = if (hasFasting) maxOf(procedureFoodHours, maxTestFoodHours) else 0
+        val effectiveWaterHours = if (hasFasting) maxOf(procedureWaterHours, maxTestWaterHours) else 0
+
+        val fastingCauses = buildList {
+            if (procedureRequiresFasting) {
+                add("${rule.procedureName} (${procedureFoodHours}h)")
+            }
+            requiredFastingTests.forEach { test ->
+                add("${test.displayName} (${test.fastingHours}h)")
+            }
+        }
+
+        val stopFoodMs = apptMs - effectiveFoodHours * HOUR_MS
+        val stopWaterMs = apptMs - effectiveWaterHours * HOUR_MS
+
+        val combinedFastingNote = when {
+            hasFasting -> {
+                val causesText = "Required for: ${fastingCauses.joinToString(", ")}."
+                val waterText = if (effectiveWaterHours == 0) "Plain water is allowed." else ""
+                listOf(causesText, rule.fastingNote.trim(), waterText)
+                    .filter { it.isNotEmpty() }
+                    .joinToString(" ")
+            }
+            patientDependentTests.isNotEmpty() -> {
+                val names = patientDependentTests.joinToString(", ") { it.displayName }
+                "Food timing for $names depends on your individual profile — confirm with your doctor or lab."
+            }
+            notRequiredTests.isNotEmpty() -> {
+                val names = notRequiredTests.joinToString(", ") { it.displayName }
+                "No fasting required for $names."
+            }
+            else -> rule.fastingNote
+        }
 
         val fastingInfo = FastingWindowInfo(
             hasFasting = hasFasting,
             stopFoodEpochMs = stopFoodMs,
             stopWaterEpochMs = stopWaterMs,
-            formattedStopFood = if (hasFasting) formatDateTime(stopFoodMs, timeZone) else "No fasting required",
-            formattedStopWater = if (rule.fastingWaterUntilHours > 0) formatDateTime(stopWaterMs, timeZone) else "Allowed until check-in",
-            fastingNote = rule.fastingNote
+            formattedStopFood = when {
+                hasFasting -> formatDateTime(stopFoodMs, timeZone)
+                patientDependentTests.isNotEmpty() -> "Confirm with doctor/lab"
+                else -> "No fasting required"
+            },
+            formattedStopWater = if (effectiveWaterHours > 0) formatDateTime(stopWaterMs, timeZone) else "Allowed until check-in",
+            fastingNote = combinedFastingNote
         )
 
         if (hasFasting) {
@@ -78,7 +168,7 @@ object PreparationRuleEngine {
                 ChecklistItem(
                     id = foodId,
                     title = "Stop eating solid food by ${formatTimeOnly(stopFoodMs, timeZone)}",
-                    detail = "No solid food, milk, or heavy drinks after ${formatDateTime(stopFoodMs, timeZone)} (${rule.fastingNoFoodHours}h before procedure). ${rule.fastingNote}".trim(),
+                    detail = "No solid food, milk, or heavy drinks after ${formatDateTime(stopFoodMs, timeZone)} (${effectiveFoodHours}h before visit). $combinedFastingNote".trim(),
                     category = ChecklistCategory.FASTING,
                     phase = phaseForOffsetMs(apptMs, stopFoodMs),
                     dueEpochMs = stopFoodMs,
@@ -86,13 +176,13 @@ object PreparationRuleEngine {
                     completed = foodId in completedSet
                 )
             )
-            if (rule.fastingWaterUntilHours > 0) {
+            if (effectiveWaterHours > 0) {
                 val waterId = "fasting_water_${rule.procedureCode}"
                 items.add(
                     ChecklistItem(
                         id = waterId,
                         title = "Stop drinking water by ${formatTimeOnly(stopWaterMs, timeZone)}",
-                        detail = "Plain clear water is allowed until ${formatDateTime(stopWaterMs, timeZone)} (${rule.fastingWaterUntilHours}h before procedure). After that, keep your stomach completely empty.",
+                        detail = "Plain clear water is allowed until ${formatDateTime(stopWaterMs, timeZone)} (${effectiveWaterHours}h before visit). After that, keep your stomach completely empty.",
                         category = ChecklistCategory.FASTING,
                         phase = TimelinePhase.MORNING_OF,
                         dueEpochMs = stopWaterMs,
@@ -101,38 +191,165 @@ object PreparationRuleEngine {
                     )
                 )
             }
+        } else if (patientDependentTests.isNotEmpty()) {
+            val confirmId = "fasting_confirm_${rule.procedureCode}"
+            val testNames = patientDependentTests.joinToString(", ") { it.displayName }
+            val notes = patientDependentTests.mapNotNull { it.patientNote.takeIf(String::isNotBlank) }.joinToString(" ")
+            val dueMs = apptMs - DAY_MS
+            items.add(
+                ChecklistItem(
+                    id = confirmId,
+                    title = "Confirm food timing for $testNames with your doctor or lab",
+                    detail = notes.ifBlank {
+                        "Whether to eat before or after $testNames depends on the patient — confirm with your doctor or lab."
+                    },
+                    category = ChecklistCategory.FASTING,
+                    phase = TimelinePhase.ONE_DAY_BEFORE,
+                    dueEpochMs = dueMs,
+                    formattedDueTime = "Confirm by ${formatDateOnly(dueMs, timeZone)}",
+                    requiresDoctorConfirmation = true,
+                    completed = confirmId in completedSet
+                )
+            )
         }
 
-        // 2. Pre-visit Labs & Tests (conditional on patient conditions or ALL)
-        val normalizedConditions = appointment.conditions.map { it.trim().lowercase(Locale.ENGLISH) }
-        val normalizedMeds = appointment.medications.map { it.trim().lowercase(Locale.ENGLISH) }
-
-        rule.parsedLabs().forEachIndexed { idx, lab ->
+        // 2. Pre-visit Labs & Tests (procedure requirements + per-test catalog rules)
+        applicableLabs.forEach { (idx, lab) ->
             val filter = lab.conditionFilter.trim().lowercase(Locale.ENGLISH)
-            val applies = filter.isEmpty() ||
-                filter == "all" ||
-                normalizedConditions.any { it.contains(filter) || filter.contains(it) } ||
-                (filter.contains("kidney") && appointment.patientAge >= 60)
+            val dueMs = apptMs - lab.deadlineDaysBefore * DAY_MS
+            val itemId = "lab_${rule.procedureCode}_$idx"
+            val uploaded = appointment.uploadedFileForItem(itemId)
+            items.add(
+                ChecklistItem(
+                    id = itemId,
+                    title = "Complete ${lab.labName}",
+                    detail = "${lab.details} Complete at least ${lab.deadlineDaysBefore} day(s) before your visit (by ${formatDateOnly(dueMs, timeZone)}) and upload your report.",
+                    category = ChecklistCategory.LABS,
+                    phase = if (lab.deadlineDaysBefore >= 2) TimelinePhase.SEVEN_DAYS_BEFORE else TimelinePhase.ONE_DAY_BEFORE,
+                    dueEpochMs = dueMs,
+                    formattedDueTime = "By ${formatDateOnly(dueMs, timeZone)}",
+                    requiresUpload = true,
+                    highRisk = filter.contains("kidney") || lab.labName.contains("creatinine", ignoreCase = true) || lab.labName.contains("inr", ignoreCase = true),
+                    completed = itemId in completedSet || uploaded != null,
+                    uploadedFileName = uploaded
+                )
+            )
+        }
 
-            if (applies) {
-                val dueMs = apptMs - lab.deadlineDaysBefore * DAY_MS
-                val itemId = "lab_${rule.procedureCode}_$idx"
-                val uploaded = appointment.uploadedFileForItem(itemId)
+        // 2b. Per-Test Catalog Checklist Items (NO_FASTING info, PATIENT_DEPENDENT note, MORNING_AFTER_WAKE, Clinical Indication)
+        linkedTests.forEach { test ->
+            val codeKey = test.testCode.trim().lowercase(Locale.ENGLISH)
+            when (test.parsedFastingPolicy()) {
+                FastingPolicy.NOT_REQUIRED -> {
+                    val infoId = "test_nofast_$codeKey"
+                    val dueMs = apptMs - DAY_MS
+                    val noteSuffix = if (hasFasting) {
+                        " Note: fasting is still required for ${fastingCauses.joinToString(", ")}."
+                    } else {
+                        ""
+                    }
+                    val baseNote = test.patientNote.ifBlank { "Can be done after food; no fasting needed." }
+                    items.add(
+                        ChecklistItem(
+                            id = infoId,
+                            title = "No fasting needed for ${test.displayName}",
+                            detail = "$baseNote$noteSuffix".trim(),
+                            category = ChecklistCategory.LABS,
+                            phase = TimelinePhase.ONE_DAY_BEFORE,
+                            dueEpochMs = dueMs,
+                            formattedDueTime = "Info • ${test.testCode}",
+                            requiresUpload = false,
+                            completed = infoId in completedSet
+                        )
+                    )
+                }
+                FastingPolicy.PATIENT_DEPENDENT -> {
+                    // When a stricter fasting requirement already emitted the combined FASTING card,
+                    // still surface the patient-dependent guidance if it isn't already covered by a morning window item
+                    if (hasFasting && test.parsedCollectionWindow() != CollectionWindow.MORNING_AFTER_WAKE) {
+                        val depId = "test_confirm_$codeKey"
+                        val dueMs = apptMs - DAY_MS
+                        items.add(
+                            ChecklistItem(
+                                id = depId,
+                                title = "Confirm food timing for ${test.displayName} with your doctor or lab",
+                                detail = test.patientNote.ifBlank {
+                                    "Confirm with your doctor or lab whether special food or medication timing applies for ${test.displayName}."
+                                },
+                                category = ChecklistCategory.LABS,
+                                phase = TimelinePhase.ONE_DAY_BEFORE,
+                                dueEpochMs = dueMs,
+                                formattedDueTime = "Confirm by ${formatDateOnly(dueMs, timeZone)}",
+                                requiresDoctorConfirmation = true,
+                                requiresUpload = false,
+                                completed = depId in completedSet
+                            )
+                        )
+                    }
+                }
+                FastingPolicy.REQUIRED -> {
+                    // Covered by the single combined fasting checklist item above.
+                }
+            }
+
+            if (test.parsedCollectionWindow() == CollectionWindow.MORNING_AFTER_WAKE) {
+                val minH = test.wakeToDrawMinHours.coerceAtLeast(1)
+                val maxH = test.wakeToDrawMaxHours.coerceAtLeast(minH)
+                val earliestWakeMs = apptMs - maxH * HOUR_MS
+                val latestWakeMs = apptMs - minH * HOUR_MS
+                val wakeWindowText = "${formatTimeOnly(earliestWakeMs, timeZone)} – ${formatTimeOnly(latestWakeMs, timeZone)}"
+                val drawTimeText = formatTimeOnly(apptMs, timeZone)
+                val windowId = "test_window_$codeKey"
+                val extraNote = test.patientNote.trim()
                 items.add(
                     ChecklistItem(
-                        id = itemId,
-                        title = "Complete ${lab.labName}",
-                        detail = "${lab.details} Complete at least ${lab.deadlineDaysBefore} day(s) before your visit (by ${formatDateOnly(dueMs, timeZone)}) and upload your report.",
+                        id = windowId,
+                        title = "Get blood drawn first thing in the morning, about $minH to $maxH hours after waking up",
+                        detail = "For ${test.displayName} scheduled at $drawTimeText, aim to wake up between $wakeWindowText (suggested draw window: $minH–$maxH hours after waking). $extraNote".trim(),
                         category = ChecklistCategory.LABS,
-                        phase = if (lab.deadlineDaysBefore >= 2) TimelinePhase.SEVEN_DAYS_BEFORE else TimelinePhase.ONE_DAY_BEFORE,
-                        dueEpochMs = dueMs,
-                        formattedDueTime = "By ${formatDateOnly(dueMs, timeZone)}",
-                        requiresUpload = true,
-                        highRisk = filter.contains("kidney") || lab.labName.contains("creatinine", ignoreCase = true) || lab.labName.contains("inr", ignoreCase = true),
-                        completed = itemId in completedSet || uploaded != null,
-                        uploadedFileName = uploaded
+                        phase = TimelinePhase.MORNING_OF,
+                        dueEpochMs = latestWakeMs,
+                        formattedDueTime = "Wake $wakeWindowText • Draw $drawTimeText",
+                        requiresDoctorConfirmation = test.parsedFastingPolicy() == FastingPolicy.PATIENT_DEPENDENT && hasFasting,
+                        requiresUpload = false,
+                        completed = windowId in completedSet
                     )
                 )
+            }
+
+            if (test.requiresClinicalIndication) {
+                val indId = "test_indication_$codeKey"
+                val dueMs = apptMs - DAY_MS
+                if (!hasRecordedClinicalIndication) {
+                    items.add(
+                        ChecklistItem(
+                            id = indId,
+                            title = "Confirm clinical indication for ${test.displayName}",
+                            detail = "No clinical indication is listed on this appointment yet. Please bring your doctor's reason for ordering ${test.displayName} or confirm with ${appointment.doctorName}. ${test.patientNote}".trim(),
+                            category = ChecklistCategory.LABS,
+                            phase = TimelinePhase.ONE_DAY_BEFORE,
+                            dueEpochMs = dueMs,
+                            formattedDueTime = "Confirm by ${formatDateOnly(dueMs, timeZone)}",
+                            requiresDoctorConfirmation = true,
+                            requiresUpload = false,
+                            completed = indId in completedSet
+                        )
+                    )
+                } else {
+                    items.add(
+                        ChecklistItem(
+                            id = indId,
+                            title = "Bring doctor's order with clinical indication for ${test.displayName}",
+                            detail = "Recorded clinical profile: ${appointment.conditions.joinToString(", ")}. ${test.patientNote}".trim(),
+                            category = ChecklistCategory.LABS,
+                            phase = TimelinePhase.ONE_DAY_BEFORE,
+                            dueEpochMs = dueMs,
+                            formattedDueTime = "Pack by ${formatDateOnly(dueMs, timeZone)}",
+                            requiresUpload = false,
+                            completed = indId in completedSet
+                        )
+                    )
+                }
             }
         }
 
@@ -377,13 +594,28 @@ object PreparationRuleEngine {
             )
         }
 
-        // Labs not uploaded within 48h
-        val pendingLabs = items.filter { it.category == ChecklistCategory.LABS && it.uploadedFileName == null && !it.completed }
+        // Labs not uploaded within 48h (only pre-visit labs that actually require report upload)
+        val pendingLabs = items.filter {
+            it.category == ChecklistCategory.LABS && it.requiresUpload && it.uploadedFileName == null && !it.completed
+        }
         if (pendingLabs.isNotEmpty() && hoursUntilAppt <= 48.0) {
             flags.add(
                 RiskFlag(
                     RiskSeverity.CRITICAL,
                     "Required lab (${pendingLabs.first().title}) not uploaded within 48h of procedure"
+                )
+            )
+        }
+
+        // Clinical indication missing for tests that require one (e.g., LFT, KFT)
+        val missingIndicationItems = items.filter {
+            it.id.startsWith("test_indication_") && it.requiresDoctorConfirmation && !it.completed
+        }
+        missingIndicationItems.forEach { item ->
+            flags.add(
+                RiskFlag(
+                    RiskSeverity.WARNING,
+                    "Missing clinical indication: ${item.title}"
                 )
             )
         }

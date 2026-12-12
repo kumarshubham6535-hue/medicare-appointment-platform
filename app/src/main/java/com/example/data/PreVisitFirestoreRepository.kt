@@ -4,6 +4,7 @@ import android.content.Context
 import com.example.R
 import com.example.domain.Appointment
 import com.example.domain.AuditLog
+import com.example.domain.LabTestDefinition
 import com.example.domain.ProcedureRule
 import com.example.domain.SeedData
 import com.example.firebase.OperationType
@@ -114,6 +115,30 @@ class PreVisitFirestoreRepository(private val db: FirebaseFirestore) {
         )
     }
 
+    fun observeLabTests(): Flow<List<LabTestDefinition>> = flow {
+        val uid = requireUserId()
+        val path = "users/$uid/lab_tests"
+        emitAll(
+            db.collection("users").document(uid).collection("lab_tests")
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(LabTestDefinition::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedBy { it.displayName }
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val exceptionToLog = firestoreError ?: (error as? Exception)
+                    if (exceptionToLog != null && auth.currentUser?.uid == uid) {
+                        handleFirestoreError(exceptionToLog, OperationType.LIST, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
     suspend fun seedDemoDataIfEmpty(): Result<Unit> {
         var currentPath = "users/unknown"
         return try {
@@ -139,6 +164,20 @@ class PreVisitFirestoreRepository(private val db: FirebaseFirestore) {
                 }
                 batch.commit().await()
             }
+
+            // Seed default Lab Test Catalog independently so existing accounts also receive the 8 tests
+            val labTestsCol = db.collection("users").document(uid).collection("lab_tests")
+            currentPath = labTestsCol.path
+            val existingLabTests = labTestsCol.limit(1).get().await()
+            if (existingLabTests.isEmpty) {
+                val labBatch = db.batch()
+                SeedData.defaultLabTests(uid).forEach { test ->
+                    val docRef = labTestsCol.document(test.testCode)
+                    labBatch.set(docRef, test.toCreateMap(uid))
+                }
+                labBatch.commit().await()
+            }
+
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -307,6 +346,65 @@ class PreVisitFirestoreRepository(private val db: FirebaseFirestore) {
         }
     }
 
+    suspend fun updateLabTestDefinition(
+        test: LabTestDefinition,
+        actorName: String,
+        changeSummary: String
+    ): Result<Unit> {
+        val cleanCode = test.testCode.trim().replace(Regex("[^a-zA-Z0-9_\\-]"), "_")
+        val testId = test.id.ifBlank { cleanCode }
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/lab_tests/$testId"
+        return try {
+            val uid = requireUserId()
+            require(testId.isNotBlank()) { "Lab test code cannot be blank" }
+            val testRef = db.collection("users").document(uid).collection("lab_tests").document(testId)
+            docPath = testRef.path
+
+            val minWake = test.wakeToDrawMinHours.coerceIn(0, 12)
+            val maxWake = test.wakeToDrawMaxHours.coerceIn(minWake, 12)
+            val cleanAliases = test.aliases.map { it.trim().take(80) }.filter { it.isNotEmpty() }.take(15)
+
+            val existing = testRef.get().await()
+            if (existing.exists()) {
+                testRef.update(
+                    mapOf(
+                        "displayName" to test.displayName.trim().take(120).ifBlank { testId },
+                        "aliases" to cleanAliases,
+                        "fastingPolicy" to test.parsedFastingPolicy().name,
+                        "fastingHours" to test.fastingHours.coerceIn(0, 72),
+                        "waterAllowed" to test.waterAllowed,
+                        "collectionWindow" to test.parsedCollectionWindow().name,
+                        "wakeToDrawMinHours" to minWake,
+                        "wakeToDrawMaxHours" to maxWake,
+                        "requiresClinicalIndication" to test.requiresClinicalIndication,
+                        "patientNote" to test.patientNote.trim().take(400),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                testRef.set(test.copy(testCode = cleanCode).toCreateMap(uid)).await()
+            }
+
+            val logRef = db.collection("users").document(uid).collection("audit_logs").document()
+            docPath = logRef.path
+            val auditLog = AuditLog(
+                userId = uid,
+                actorName = actorName.ifBlank { "Clinical Admin" }.take(100),
+                procedureCode = cleanCode.take(64),
+                procedureName = "Lab Test: ${test.displayName.trim().ifBlank { cleanCode }}".take(120),
+                changeSummary = changeSummary.take(500)
+            )
+            logRef.set(auditLog.toCreateMap(uid)).await()
+
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
     private fun Appointment.toCreateMap(uid: String): Map<String, Any> = mapOf(
         "userId" to uid,
         "accessCode" to accessCode.take(24).ifBlank { "PV-1000" },
@@ -317,6 +415,7 @@ class PreVisitFirestoreRepository(private val db: FirebaseFirestore) {
         "language" to language,
         "procedureId" to procedureId.take(64),
         "procedureName" to procedureName.take(120),
+        "testCodes" to testCodes.map { it.trim().take(64) }.filter { it.isNotEmpty() }.take(20),
         "appointmentEpochMs" to appointmentEpochMs.coerceAtLeast(1L),
         "department" to department.take(100).ifBlank { "Outpatient" },
         "doctorName" to doctorName.take(100).ifBlank { "Attending Physician" },
@@ -354,6 +453,28 @@ class PreVisitFirestoreRepository(private val db: FirebaseFirestore) {
         "createdAt" to FieldValue.serverTimestamp(),
         "updatedAt" to FieldValue.serverTimestamp()
     )
+
+    private fun LabTestDefinition.toCreateMap(uid: String): Map<String, Any> {
+        val minWake = wakeToDrawMinHours.coerceIn(0, 12)
+        val maxWake = wakeToDrawMaxHours.coerceIn(minWake, 12)
+        val cleanCode = testCode.trim().replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(64)
+        return mapOf(
+            "userId" to uid,
+            "testCode" to cleanCode,
+            "displayName" to displayName.trim().take(120).ifBlank { cleanCode },
+            "aliases" to aliases.map { it.trim().take(80) }.filter { it.isNotEmpty() }.take(15),
+            "fastingPolicy" to parsedFastingPolicy().name,
+            "fastingHours" to fastingHours.coerceIn(0, 72),
+            "waterAllowed" to waterAllowed,
+            "collectionWindow" to parsedCollectionWindow().name,
+            "wakeToDrawMinHours" to minWake,
+            "wakeToDrawMaxHours" to maxWake,
+            "requiresClinicalIndication" to requiresClinicalIndication,
+            "patientNote" to patientNote.trim().take(400),
+            "createdAt" to FieldValue.serverTimestamp(),
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
+    }
 
     private fun AuditLog.toCreateMap(uid: String): Map<String, Any> = mapOf(
         "userId" to uid,

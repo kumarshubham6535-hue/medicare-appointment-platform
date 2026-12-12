@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -59,6 +60,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.domain.AuditLog
 import com.example.domain.LabRequirement
+import com.example.domain.LabTestDefinition
 import com.example.domain.MedicationRule
 import com.example.domain.PreparationRuleEngine
 import com.example.domain.ProcedureRule
@@ -67,8 +69,10 @@ import com.example.domain.ProcedureRule
 @Composable
 fun AdminRuleEditorScreen(
     rules: List<ProcedureRule>,
+    labTests: List<LabTestDefinition> = emptyList(),
     auditLogs: List<AuditLog>,
     onSaveRule: (ProcedureRule, String) -> Unit,
+    onSaveLabTest: (LabTestDefinition, String) -> Unit = { _, _ -> },
     onBack: () -> Unit
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -90,6 +94,7 @@ fun AdminRuleEditorScreen(
     var newLabName by remember { mutableStateOf("") }
     var newLabDays by remember { mutableStateOf("5") }
     var newLabCondition by remember { mutableStateOf("ALL") }
+    var newLabTestCode by remember { mutableStateOf<String?>(null) }
 
     var newMedTrigger by remember { mutableStateOf("") }
     var newMedAction by remember { mutableStateOf("") }
@@ -140,14 +145,21 @@ fun AdminRuleEditorScreen(
                 Tab(
                     selected = selectedTab == 0,
                     onClick = { selectedTab = 0 },
-                    text = { Text("Procedure Rules (${rules.size})") },
+                    text = { Text("Procedures (${rules.size})") },
                     icon = { Icon(Icons.Rounded.Tune, contentDescription = null) },
                     modifier = Modifier.testTag("admin_tab_rules")
                 )
                 Tab(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
-                    text = { Text("Audit Log (${auditLogs.size})") },
+                    text = { Text("Lab Tests (${labTests.size})") },
+                    icon = { Icon(Icons.Rounded.Science, contentDescription = null) },
+                    modifier = Modifier.testTag("admin_tab_lab_tests")
+                )
+                Tab(
+                    selected = selectedTab == 2,
+                    onClick = { selectedTab = 2 },
+                    text = { Text("Audit (${auditLogs.size})") },
                     icon = { Icon(Icons.Rounded.History, contentDescription = null) },
                     modifier = Modifier.testTag("admin_tab_audit")
                 )
@@ -270,8 +282,9 @@ fun AdminRuleEditorScreen(
                                             ) {
                                                 Column(modifier = Modifier.weight(1f)) {
                                                     Text(lab.labName, style = MaterialTheme.typography.titleSmall)
+                                                    val codeTag = lab.testCode?.let { " • Test: $it" } ?: ""
                                                     Text(
-                                                        text = "Within ${lab.deadlineDaysBefore}d • Condition: ${lab.conditionFilter}",
+                                                        text = "Within ${lab.deadlineDaysBefore}d • Condition: ${lab.conditionFilter}$codeTag",
                                                         style = MaterialTheme.typography.labelSmall,
                                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                                     )
@@ -309,6 +322,34 @@ fun AdminRuleEditorScreen(
                                             modifier = Modifier.weight(1.1f)
                                         )
                                     }
+                                    if (labTests.isNotEmpty()) {
+                                        Text(
+                                            text = "Link to Lab Test Catalog Rule (optional)",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            item {
+                                                FilterChip(
+                                                    selected = newLabTestCode == null,
+                                                    onClick = { newLabTestCode = null },
+                                                    label = { Text("None") }
+                                                )
+                                            }
+                                            items(labTests, key = { it.testCode }) { lt ->
+                                                FilterChip(
+                                                    selected = newLabTestCode == lt.testCode,
+                                                    onClick = {
+                                                        newLabTestCode = lt.testCode
+                                                        if (newLabName.isBlank()) {
+                                                            newLabName = lt.displayName
+                                                        }
+                                                    },
+                                                    label = { Text(lt.testCode) }
+                                                )
+                                            }
+                                        }
+                                    }
                                     OutlinedButton(
                                         onClick = {
                                             if (newLabName.isNotBlank()) {
@@ -316,9 +357,11 @@ fun AdminRuleEditorScreen(
                                                     labName = newLabName.trim(),
                                                     deadlineDaysBefore = newLabDays.toIntOrNull()?.coerceIn(1, 30) ?: 5,
                                                     conditionFilter = newLabCondition.trim().ifBlank { "ALL" },
-                                                    details = "Required clinical lab prior to ${activeRule.procedureName}."
+                                                    details = "Required clinical lab prior to ${activeRule.procedureName}.",
+                                                    testCode = newLabTestCode
                                                 )
                                                 newLabName = ""
+                                                newLabTestCode = null
                                             }
                                         },
                                         modifier = Modifier.height(48.dp)
@@ -499,6 +542,11 @@ fun AdminRuleEditorScreen(
                         }
                     }
                 }
+            } else if (selectedTab == 1) {
+                LabTestCatalogTab(
+                    labTests = labTests,
+                    onSaveLabTest = onSaveLabTest
+                )
             } else {
                 LazyColumn(
                     modifier = Modifier

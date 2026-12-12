@@ -41,6 +41,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.domain.Appointment
+import com.example.domain.CollectionWindow
+import com.example.domain.FastingPolicy
+import com.example.domain.LabTestDefinition
 import com.example.domain.PatientLanguage
 import com.example.domain.PregnantStatus
 import com.example.domain.ProcedureRule
@@ -50,6 +53,7 @@ import kotlin.random.Random
 @Composable
 fun CreateAppointmentScreen(
     availableRules: List<ProcedureRule>,
+    availableLabTests: List<LabTestDefinition> = emptyList(),
     onCreateAppointment: (Appointment) -> Unit,
     onBack: () -> Unit
 ) {
@@ -59,6 +63,7 @@ fun CreateAppointmentScreen(
     var phone by remember { mutableStateOf("") }
     var language by remember { mutableStateOf(PatientLanguage.ENGLISH) }
     var selectedRule by remember(availableRules) { mutableStateOf(availableRules.firstOrNull()) }
+    var selectedTestCodes by remember { mutableStateOf(setOf<String>()) }
     var hoursAhead by remember { mutableIntStateOf(30) }
     var doctorName by remember { mutableStateOf("Dr. Meera Nair") }
     var allergies by remember { mutableStateOf("None") }
@@ -177,6 +182,45 @@ fun CreateAppointmentScreen(
                     }
                 }
 
+                if (availableLabTests.isNotEmpty()) {
+                    Text(
+                        text = "Lab Tests for This Visit (${selectedTestCodes.size} selected)",
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    Text(
+                        text = "Select individual blood/lab tests. Fasting & collection timing are derived deterministically from each test's policy (strictest rule wins).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        availableLabTests.forEach { test ->
+                            val active = test.testCode in selectedTestCodes
+                            val hint = when {
+                                test.parsedFastingPolicy() == FastingPolicy.REQUIRED -> "${test.fastingHours}h fast"
+                                test.parsedCollectionWindow() == CollectionWindow.MORNING_AFTER_WAKE -> "Morning"
+                                test.parsedFastingPolicy() == FastingPolicy.PATIENT_DEPENDENT -> "Confirm"
+                                test.requiresClinicalIndication -> "Indication"
+                                else -> "No fast"
+                            }
+                            FilterChip(
+                                selected = active,
+                                onClick = {
+                                    selectedTestCodes = if (active) {
+                                        selectedTestCodes - test.testCode
+                                    } else {
+                                        selectedTestCodes + test.testCode
+                                    }
+                                },
+                                label = { Text("${test.testCode} • $hint") },
+                                modifier = Modifier.testTag("create_lab_test_chip_${test.testCode}")
+                            )
+                        }
+                    }
+                }
+
                 Text("Appointment Schedule", style = MaterialTheme.typography.labelLarge)
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -281,6 +325,7 @@ fun CreateAppointmentScreen(
                             language = language.name,
                             procedureId = rule.procedureCode,
                             procedureName = rule.procedureName,
+                            testCodes = selectedTestCodes.toList(),
                             appointmentEpochMs = System.currentTimeMillis() + hoursAhead * 3_600_000L,
                             department = rule.department,
                             doctorName = doctorName.trim().ifBlank { "Attending Physician" },

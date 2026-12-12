@@ -14,6 +14,7 @@
         "language": { "type": "string", "enum": ["ENGLISH", "HINDI", "KANNADA"] },
         "procedureId": { "type": "string", "description": "Procedure rule identifier" },
         "procedureName": { "type": "string", "description": "Human-readable procedure name" },
+        "testCodes": { "type": "array", "description": "Optional list of selected LabTestDefinition codes for this visit" },
         "appointmentEpochMs": { "type": "integer", "description": "Scheduled procedure epoch timestamp in milliseconds" },
         "department": { "type": "string", "description": "Hospital department" },
         "doctorName": { "type": "string", "description": "Attending clinician name" },
@@ -70,6 +71,33 @@
         "arriveEarlyMinutes", "escortRequired", "createdAt", "updatedAt"
       ]
     },
+    "LabTestDefinition": {
+      "title": "LabTestDefinition",
+      "description": "Clinician-editable deterministic preparation rule for an individual laboratory test.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner clinician/coordinator UID" },
+        "testCode": { "type": "string", "description": "Unique lab test code (e.g. FBS, HbA1c, THYROID_PROFILE)" },
+        "displayName": { "type": "string", "description": "Human-readable lab test name" },
+        "aliases": { "type": "array", "description": "Alternative names or abbreviations for this test" },
+        "fastingPolicy": { "type": "string", "enum": ["REQUIRED", "NOT_REQUIRED", "PATIENT_DEPENDENT"] },
+        "fastingHours": { "type": "integer", "description": "Required fasting duration in hours when fastingPolicy is REQUIRED" },
+        "waterAllowed": { "type": "boolean", "description": "Whether plain water is allowed during fasting" },
+        "collectionWindow": { "type": "string", "enum": ["ANYTIME", "MORNING_AFTER_WAKE"] },
+        "wakeToDrawMinHours": { "type": "integer", "description": "Minimum hours after waking for MORNING_AFTER_WAKE collection" },
+        "wakeToDrawMaxHours": { "type": "integer", "description": "Maximum hours after waking for MORNING_AFTER_WAKE collection" },
+        "requiresClinicalIndication": { "type": "boolean", "description": "Whether test requires documented clinical indication" },
+        "patientNote": { "type": "string", "description": "Deterministic patient-facing guidance note" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()" }
+      },
+      "required": [
+        "userId", "testCode", "displayName", "aliases", "fastingPolicy",
+        "fastingHours", "waterAllowed", "collectionWindow",
+        "wakeToDrawMinHours", "wakeToDrawMaxHours", "requiresClinicalIndication",
+        "patientNote", "createdAt", "updatedAt"
+      ]
+    },
     "AuditLog": {
       "title": "AuditLog",
       "description": "Immutable clinician rule change audit log entry.",
@@ -77,8 +105,8 @@
       "properties": {
         "userId": { "type": "string", "description": "Owner clinician UID" },
         "actorName": { "type": "string", "description": "Clinician/admin who made the edit" },
-        "procedureCode": { "type": "string", "description": "Affected procedure code" },
-        "procedureName": { "type": "string", "description": "Affected procedure name" },
+        "procedureCode": { "type": "string", "description": "Affected procedure or lab test code" },
+        "procedureName": { "type": "string", "description": "Affected procedure or lab test name" },
         "changeSummary": { "type": "string", "description": "Human-readable summary of rule changes" },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()" }
       },
@@ -93,6 +121,10 @@
     "/users/{userId}/procedure_rules/{ruleId}": {
       "schema": { "$ref": "#/entities/ProcedureRule" },
       "description": "Clinician-managed deterministic preparation rules per procedure"
+    },
+    "/users/{userId}/lab_tests/{testId}": {
+      "schema": { "$ref": "#/entities/LabTestDefinition" },
+      "description": "Clinician-managed deterministic preparation catalog per lab test"
     },
     "/users/{userId}/audit_logs/{logId}": {
       "schema": { "$ref": "#/entities/AuditLog" },

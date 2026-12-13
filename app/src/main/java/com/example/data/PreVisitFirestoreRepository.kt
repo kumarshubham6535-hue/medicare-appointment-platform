@@ -165,13 +165,17 @@ class PreVisitFirestoreRepository(private val db: FirebaseFirestore) {
                 batch.commit().await()
             }
 
-            // Seed default Lab Test Catalog independently so existing accounts also receive the 8 tests
+            // Seed any missing Lab Test Catalog entries without overwriting admin-edited tests
             val labTestsCol = db.collection("users").document(uid).collection("lab_tests")
             currentPath = labTestsCol.path
-            val existingLabTests = labTestsCol.limit(1).get().await()
-            if (existingLabTests.isEmpty) {
+            val existingLabTestIds = labTestsCol.get().await().documents.map { it.id }.toSet()
+            val missingTests = SeedData.missingLabTests(
+                existingIds = existingLabTestIds,
+                seedTests = SeedData.defaultLabTests(uid)
+            )
+            if (missingTests.isNotEmpty()) {
                 val labBatch = db.batch()
-                SeedData.defaultLabTests(uid).forEach { test ->
+                missingTests.forEach { test ->
                     val docRef = labTestsCol.document(test.testCode)
                     labBatch.set(docRef, test.toCreateMap(uid))
                 }

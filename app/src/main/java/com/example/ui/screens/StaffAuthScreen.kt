@@ -77,7 +77,7 @@ fun StaffAuthScreen(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
-                title = { Text("Hospital Staff Sign-In") },
+                title = { Text("DSU Hospital Staff Sign-In") },
                 navigationIcon = {
                     IconButton(
                         onClick = onBack,
@@ -128,7 +128,7 @@ fun StaffAuthScreen(
                     }
 
                     Text(
-                        text = "Clinical Coordinator Workspace",
+                        text = "DSU Hospital Coordinator Workspace",
                         style = MaterialTheme.typography.headlineSmall,
                         textAlign = TextAlign.Center
                     )

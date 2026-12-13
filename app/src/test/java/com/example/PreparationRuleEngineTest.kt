@@ -2,6 +2,7 @@ package com.example
 
 import com.example.domain.Appointment
 import com.example.domain.ChecklistCategory
+import com.example.domain.FastingPolicy
 import com.example.domain.PreparationRuleEngine
 import com.example.domain.ReadinessStatus
 import com.example.domain.RiskSeverity
@@ -250,5 +251,136 @@ class PreparationRuleEngineTest {
             }
         )
     }
+
+    @Test
+    fun `FBS plus LIPID_PROFILE visit uses stricter 10h cutoff and single fasting item lists both tests`() {
+        val rules = SeedData.defaultProcedureRules("test").associateBy { it.procedureCode }
+        val appt = sampleLabPanelAppointment(testCodes = listOf("FBS", "LIPID_PROFILE"))
+        val plan = PreparationRuleEngine.generatePlan(appt, rules.getValue("fasting_blood_test"), fixedNow, utc)
+
+        assertTrue(plan.fastingWindow.hasFasting)
+        assertEquals(appt.appointmentEpochMs - 10 * 3_600_000L, plan.fastingWindow.stopFoodEpochMs)
+        assertEquals("Allowed until check-in", plan.fastingWindow.formattedStopWater)
+
+        val fastingItems = plan.items.filter { it.category == ChecklistCategory.FASTING }
+        assertEquals(1, fastingItems.size)
+        val detail = fastingItems.first().detail
+        assertTrue(detail.contains("Fasting Blood Sugar (FBS)"))
+        assertTrue(detail.contains("Lipid Profile (Cholesterol)"))
+    }
+
+    @Test
+    fun `VIT_D plus ESR visit has no fasting and shows No fasting needed items`() {
+        val rules = SeedData.defaultProcedureRules("test").associateBy { it.procedureCode }
+        val appt = sampleLabPanelAppointment(testCodes = listOf("VIT_D", "ESR"))
+        val plan = PreparationRuleEngine.generatePlan(appt, rules.getValue("fasting_blood_test"), fixedNow, utc)
+
+        assertFalse(plan.fastingWindow.hasFasting)
+        assertTrue(plan.items.none { it.category == ChecklistCategory.FASTING })
+        assertTrue(
+            plan.items.any {
+                it.title.contains("No fasting needed", ignoreCase = true) &&
+                    it.title.contains("Vitamin D (25-OH)", ignoreCase = true)
+            }
+        )
+        assertTrue(
+            plan.items.any {
+                it.title.contains("No fasting needed", ignoreCase = true) &&
+                    it.title.contains("ESR", ignoreCase = true)
+            }
+        )
+    }
+
+    @Test
+    fun `IRON_STUDIES visit shows both the fasting item and the morning wake-window item`() {
+        val rules = SeedData.defaultProcedureRules("test").associateBy { it.procedureCode }
+        val appt = sampleLabPanelAppointment(testCodes = listOf("IRON_STUDIES"))
+        val plan = PreparationRuleEngine.generatePlan(appt, rules.getValue("fasting_blood_test"), fixedNow, utc)
+
+        assertTrue(plan.fastingWindow.hasFasting)
+        assertEquals(appt.appointmentEpochMs - 8 * 3_600_000L, plan.fastingWindow.stopFoodEpochMs)
+
+        val fastingItems = plan.items.filter { it.category == ChecklistCategory.FASTING }
+        assertEquals(1, fastingItems.size)
+        assertTrue(fastingItems.first().detail.contains("Iron Studies"))
+
+        val morningItem = plan.items.firstOrNull {
+            it.phase == TimelinePhase.MORNING_OF &&
+                it.title.contains("1 to 3 hours after waking up", ignoreCase = true)
+        }
+        assertTrue("Expected morning wake-window item for IRON_STUDIES", morningItem != null)
+        assertTrue(morningItem!!.detail.contains("No iron tablets for 24h", ignoreCase = true))
+    }
+
+    @Test
+    fun `catalog sanity checks unique testCodes, REQUIRED fastingHours in 1 to 16, and NOT_REQUIRED fastingHours is 0`() {
+        val catalog = SeedData.defaultLabTests("test")
+        assertEquals(18, catalog.size)
+
+        val normalizedCodes = catalog.map { it.testCode.trim().uppercase() }
+        assertEquals(
+            "Expected all testCodes to be unique",
+            normalizedCodes.size,
+            normalizedCodes.toSet().size
+        )
+
+        catalog.forEach { test ->
+            when (test.parsedFastingPolicy()) {
+                FastingPolicy.REQUIRED -> {
+                    assertTrue(
+                        "REQUIRED test ${test.testCode} must have fastingHours in 1..16, got ${test.fastingHours}",
+                        test.fastingHours in 1..16
+                    )
+                }
+                FastingPolicy.NOT_REQUIRED -> {
+                    assertEquals(
+                        "NOT_REQUIRED test ${test.testCode} must have fastingHours == 0",
+                        0,
+                        test.fastingHours
+                    )
+                }
+                FastingPolicy.PATIENT_DEPENDENT -> {
+                    assertEquals(0, test.fastingHours)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `seeding missingLabTests returns only missing seed tests and preserves existing ids`() {
+        val existingIds = setOf("FBS", "CBC", "HbA1c", "THYROID_PROFILE", "LIPID_PROFILE")
+        val missing = SeedData.missingLabTests(existingIds)
+        val missingCodes = missing.map { it.testCode }.toSet()
+
+        assertEquals(SeedData.defaultLabTests().size - existingIds.size, missing.size)
+        existingIds.forEach { existingId ->
+            assertFalse("Must not overwrite existing test $existingId", existingId in missingCodes)
+        }
+        assertTrue("OGTT" in missingCodes)
+        assertTrue("IRON_STUDIES" in missingCodes)
+        assertTrue("VIT_D" in missingCodes)
+        assertTrue("CREATININE" in missingCodes)
+    }
+
+    @Test
+    fun `hospital default timezone is Asia Kolkata and age 60+ without kidney condition skips kidney-only MRI lab`() {
+        assertEquals("Asia/Kolkata", PreparationRuleEngine.HOSPITAL_TIME_ZONE.id)
+
+        val rules = SeedData.defaultProcedureRules("test").associateBy { it.procedureCode }
+        val mriRule = rules.getValue("mri_contrast")
+        val seniorWithoutKidneyDisease = SeedData.defaultAppointments("test", fixedNow)
+            .first { it.id == "appt_arjun_mri" }
+            .copy(
+                patientAge = 67,
+                conditions = listOf("Hypertension")
+            )
+
+        val plan = PreparationRuleEngine.generatePlan(seniorWithoutKidneyDisease, mriRule, fixedNow)
+        assertFalse(
+            "Kidney-only lab should not apply based solely on age >= 60",
+            plan.items.any { it.category == ChecklistCategory.LABS && it.title.contains("Creatinine", ignoreCase = true) }
+        )
+    }
 }
+
 

@@ -16,7 +16,7 @@ object SeedData {
             displayName = "Fasting Blood Sugar (FBS)",
             aliases = listOf("FBS", "Fasting Blood Sugar", "Fasting Blood Glucose", "Fasting Glucose"),
             fastingPolicy = FastingPolicy.REQUIRED.name,
-            // TODO: confirm exact hours with lab lead
+            // TODO: confirm with DSU lab lead
             fastingHours = 8,
             waterAllowed = true,
             collectionWindow = CollectionWindow.ANYTIME.name,
@@ -129,8 +129,176 @@ object SeedData {
             wakeToDrawMaxHours = 0,
             requiresClinicalIndication = true,
             patientNote = "Routine blood draw with no special fasting; bring your doctor's clinical indication for ordering this test."
+        ),
+        LabTestDefinition(
+            id = "LIPID_PROFILE",
+            userId = userId,
+            testCode = "LIPID_PROFILE",
+            displayName = "Lipid Profile (Cholesterol)",
+            aliases = listOf("LIPID_PROFILE", "Lipid Panel", "Cholesterol", "Fasting Lipid Profile"),
+            fastingPolicy = FastingPolicy.REQUIRED.name,
+            // TODO: confirm with DSU lab lead
+            fastingHours = 10,
+            waterAllowed = true,
+            collectionWindow = CollectionWindow.ANYTIME.name,
+            wakeToDrawMinHours = 0,
+            wakeToDrawMaxHours = 0,
+            requiresClinicalIndication = false,
+            patientNote = "Avoid alcohol and heavy fatty meals the evening before. Plain water is allowed."
+        ),
+        LabTestDefinition(
+            id = "OGTT",
+            userId = userId,
+            testCode = "OGTT",
+            displayName = "Oral Glucose Tolerance Test (OGTT)",
+            aliases = listOf("OGTT", "GTT", "Glucose Tolerance Test"),
+            fastingPolicy = FastingPolicy.REQUIRED.name,
+            // TODO: confirm with DSU lab lead
+            fastingHours = 8,
+            waterAllowed = true,
+            collectionWindow = CollectionWindow.ANYTIME.name,
+            wakeToDrawMinHours = 0,
+            wakeToDrawMaxHours = 0,
+            requiresClinicalIndication = false,
+            patientNote = "You will drink a glucose solution at the lab; stay about 2 hours; no eating, smoking or exercise in between."
+        ),
+        LabTestDefinition(
+            id = "IRON_STUDIES",
+            userId = userId,
+            testCode = "IRON_STUDIES",
+            displayName = "Iron Studies (Serum Iron, TIBC, Ferritin)",
+            aliases = listOf("IRON_STUDIES", "Iron Profile", "Serum Iron", "TIBC", "Ferritin"),
+            fastingPolicy = FastingPolicy.REQUIRED.name,
+            // TODO: confirm with DSU lab lead
+            fastingHours = 8,
+            waterAllowed = true,
+            collectionWindow = CollectionWindow.MORNING_AFTER_WAKE.name,
+            wakeToDrawMinHours = 1,
+            wakeToDrawMaxHours = 3,
+            requiresClinicalIndication = false,
+            patientNote = "No iron tablets for 24h before unless the doctor says otherwise."
+        ),
+        LabTestDefinition(
+            id = "VIT_D",
+            userId = userId,
+            testCode = "VIT_D",
+            displayName = "Vitamin D (25-OH)",
+            aliases = listOf("VIT_D", "Vitamin D", "25-OH Vitamin D", "25-Hydroxy Vitamin D"),
+            fastingPolicy = FastingPolicy.NOT_REQUIRED.name,
+            fastingHours = 0,
+            waterAllowed = true,
+            collectionWindow = CollectionWindow.ANYTIME.name,
+            wakeToDrawMinHours = 0,
+            wakeToDrawMaxHours = 0,
+            requiresClinicalIndication = false,
+            patientNote = "Routine blood test; can be done at any time without fasting."
+        ),
+        LabTestDefinition(
+            id = "VIT_B12",
+            userId = userId,
+            testCode = "VIT_B12",
+            displayName = "Vitamin B12",
+            aliases = listOf("VIT_B12", "B12", "Cobalamin", "Serum Vitamin B12"),
+            fastingPolicy = FastingPolicy.PATIENT_DEPENDENT.name,
+            fastingHours = 0,
+            waterAllowed = true,
+            collectionWindow = CollectionWindow.ANYTIME.name,
+            wakeToDrawMinHours = 0,
+            wakeToDrawMaxHours = 0,
+            requiresClinicalIndication = false,
+            patientNote = "Some labs prefer an empty stomach; confirm with doctor or DSU lab."
+        ),
+        LabTestDefinition(
+            id = "URINE_ROUTINE",
+            userId = userId,
+            testCode = "URINE_ROUTINE",
+            displayName = "Urine Routine and Microscopy",
+            aliases = listOf("URINE_ROUTINE", "Urine R/M", "Urinalysis", "CUE"),
+            fastingPolicy = FastingPolicy.NOT_REQUIRED.name,
+            fastingHours = 0,
+            waterAllowed = true,
+            collectionWindow = CollectionWindow.ANYTIME.name,
+            wakeToDrawMinHours = 0,
+            wakeToDrawMaxHours = 0,
+            requiresClinicalIndication = false,
+            patientNote = "First morning mid-stream sample in the sterile container from the lab."
+        ),
+        LabTestDefinition(
+            id = "ESR",
+            userId = userId,
+            testCode = "ESR",
+            displayName = "ESR",
+            aliases = listOf("ESR", "Erythrocyte Sedimentation Rate", "Sed Rate"),
+            fastingPolicy = FastingPolicy.NOT_REQUIRED.name,
+            fastingHours = 0,
+            waterAllowed = true,
+            collectionWindow = CollectionWindow.ANYTIME.name,
+            wakeToDrawMinHours = 0,
+            wakeToDrawMaxHours = 0,
+            requiresClinicalIndication = false,
+            patientNote = "Routine blood test with no special fasting or timing conditions."
+        ),
+        LabTestDefinition(
+            id = "PT_INR",
+            userId = userId,
+            testCode = "PT_INR",
+            displayName = "PT / INR (Clotting Test)",
+            aliases = listOf("PT_INR", "PT/INR", "Prothrombin Time", "INR", "Coagulation Test"),
+            fastingPolicy = FastingPolicy.NOT_REQUIRED.name,
+            fastingHours = 0,
+            waterAllowed = true,
+            collectionWindow = CollectionWindow.ANYTIME.name,
+            wakeToDrawMinHours = 0,
+            wakeToDrawMaxHours = 0,
+            requiresClinicalIndication = false,
+            patientNote = "Tell the lab if on Warfarin; never stop the medicine on your own."
+        ),
+        LabTestDefinition(
+            id = "ELECTROLYTES",
+            userId = userId,
+            testCode = "ELECTROLYTES",
+            displayName = "Serum Electrolytes (Na, K, Cl)",
+            aliases = listOf("ELECTROLYTES", "Serum Electrolytes", "Sodium Potassium Chloride", "Na K Cl"),
+            fastingPolicy = FastingPolicy.NOT_REQUIRED.name,
+            fastingHours = 0,
+            waterAllowed = true,
+            collectionWindow = CollectionWindow.ANYTIME.name,
+            wakeToDrawMinHours = 0,
+            wakeToDrawMaxHours = 0,
+            requiresClinicalIndication = false,
+            patientNote = "Tell the lab if on diuretics."
+        ),
+        LabTestDefinition(
+            id = "CREATININE",
+            userId = userId,
+            testCode = "CREATININE",
+            displayName = "Serum Creatinine",
+            aliases = listOf("CREATININE", "S. Creatinine", "Creatinine"),
+            fastingPolicy = FastingPolicy.NOT_REQUIRED.name,
+            fastingHours = 0,
+            waterAllowed = true,
+            collectionWindow = CollectionWindow.ANYTIME.name,
+            wakeToDrawMinHours = 0,
+            wakeToDrawMaxHours = 0,
+            requiresClinicalIndication = false,
+            patientNote = "Avoid heavy exercise the morning of the test."
         )
     )
+
+    /**
+     * Pure helper returning only seed lab tests whose document IDs (testCode) are not yet
+     * present in [existingIds], so admin-edited tests are never overwritten during seeding.
+     */
+    fun missingLabTests(
+        existingIds: Set<String>,
+        seedTests: List<LabTestDefinition> = defaultLabTests()
+    ): List<LabTestDefinition> {
+        val normalizedExisting = existingIds.map { it.trim() }.toSet()
+        return seedTests.filter { test ->
+            val docId = test.testCode.trim()
+            docId.isNotEmpty() && docId !in normalizedExisting
+        }
+    }
 
     fun defaultProcedureRules(userId: String = "demo"): List<ProcedureRule> = listOf(
         ProcedureRule(

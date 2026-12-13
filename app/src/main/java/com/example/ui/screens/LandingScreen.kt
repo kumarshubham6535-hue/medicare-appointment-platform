@@ -125,7 +125,7 @@ fun LandingScreen(
                                 )
                                 Spacer(Modifier.width(6.dp))
                                 Text(
-                                    text = "PreVisit Care Prep",
+                                    text = "DSU Hospital • PreVisit",
                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                     color = Color.White
                                 )
@@ -152,7 +152,7 @@ fun LandingScreen(
             SafetyBannerCard()
 
             Text(
-                text = "Choose how you're using PreVisit",
+                text = "Choose how you're using DSU Hospital PreVisit",
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onBackground
             )

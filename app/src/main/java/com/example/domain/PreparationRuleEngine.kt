@@ -16,23 +16,25 @@ object PreparationRuleEngine {
     private const val MINUTE_MS = 60_000L
     private const val DAY_MS = 24 * HOUR_MS
 
+    val HOSPITAL_TIME_ZONE: TimeZone = TimeZone.getTimeZone("Asia/Kolkata")
+
     private val BLOOD_THINNER_KEYWORDS = listOf(
         "warfarin", "clopidogrel", "apixaban", "rivaroxaban", "dabigatran", "heparin", "blood thinner"
     )
 
-    fun formatDateTime(epochMs: Long, timeZone: TimeZone = TimeZone.getDefault()): String {
+    fun formatDateTime(epochMs: Long, timeZone: TimeZone = HOSPITAL_TIME_ZONE): String {
         val sdf = SimpleDateFormat("h:mm a 'on' d MMM", Locale.ENGLISH)
         sdf.timeZone = timeZone
         return sdf.format(Date(epochMs))
     }
 
-    fun formatDateOnly(epochMs: Long, timeZone: TimeZone = TimeZone.getDefault()): String {
+    fun formatDateOnly(epochMs: Long, timeZone: TimeZone = HOSPITAL_TIME_ZONE): String {
         val sdf = SimpleDateFormat("EEE, d MMM", Locale.ENGLISH)
         sdf.timeZone = timeZone
         return sdf.format(Date(epochMs))
     }
 
-    fun formatTimeOnly(epochMs: Long, timeZone: TimeZone = TimeZone.getDefault()): String {
+    fun formatTimeOnly(epochMs: Long, timeZone: TimeZone = HOSPITAL_TIME_ZONE): String {
         val sdf = SimpleDateFormat("h:mm a", Locale.ENGLISH)
         sdf.timeZone = timeZone
         return sdf.format(Date(epochMs))
@@ -52,7 +54,7 @@ object PreparationRuleEngine {
         appointment: Appointment,
         rule: ProcedureRule,
         nowEpochMs: Long = System.currentTimeMillis(),
-        timeZone: TimeZone = TimeZone.getDefault(),
+        timeZone: TimeZone = HOSPITAL_TIME_ZONE,
         labTestCatalog: Map<String, LabTestDefinition> = SeedData.defaultLabTests().associateBy { it.testCode }
     ): PatientPreparationPlan {
         val apptMs = appointment.appointmentEpochMs
@@ -73,8 +75,7 @@ object PreparationRuleEngine {
             val filter = lab.conditionFilter.trim().lowercase(Locale.ENGLISH)
             val applies = filter.isEmpty() ||
                 filter == "all" ||
-                normalizedConditions.any { it.contains(filter) || filter.contains(it) } ||
-                (filter.contains("kidney") && appointment.patientAge >= 60)
+                normalizedConditions.any { it.contains(filter) || filter.contains(it) }
             if (applies) idx to lab else null
         }
 
@@ -133,8 +134,16 @@ object PreparationRuleEngine {
         val combinedFastingNote = when {
             hasFasting -> {
                 val causesText = "Required for: ${fastingCauses.joinToString(", ")}."
-                val waterText = if (effectiveWaterHours == 0) "Plain water is allowed." else ""
-                listOf(causesText, rule.fastingNote.trim(), waterText)
+                val requiredNotes = requiredFastingTests
+                    .mapNotNull { it.patientNote.trim().takeIf(String::isNotEmpty) }
+                    .distinct()
+                    .joinToString(" ")
+                val waterText = if (effectiveWaterHours == 0 && !requiredNotes.contains("water", ignoreCase = true)) {
+                    "Plain water is allowed."
+                } else {
+                    ""
+                }
+                listOf(causesText, rule.fastingNote.trim(), requiredNotes, waterText)
                     .filter { it.isNotEmpty() }
                     .joinToString(" ")
             }

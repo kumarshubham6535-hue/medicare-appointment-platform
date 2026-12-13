@@ -1,15 +1,22 @@
 package com.example
 
 import com.example.domain.Appointment
+import com.example.domain.AppointmentSlot
+import com.example.domain.AppointmentStatus
 import com.example.domain.ChecklistCategory
 import com.example.domain.FastingPolicy
+import com.example.domain.MedicalReport
+import com.example.domain.PatientProfile
 import com.example.domain.PreparationRuleEngine
+import com.example.domain.ProcedureRule
 import com.example.domain.ReadinessStatus
+import com.example.domain.ReportStatus
 import com.example.domain.RiskSeverity
 import com.example.domain.SeedData
 import com.example.domain.TimelinePhase
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.TimeZone
@@ -381,6 +388,152 @@ class PreparationRuleEngineTest {
             plan.items.any { it.category == ChecklistCategory.LABS && it.title.contains("Creatinine", ignoreCase = true) }
         )
     }
+
+    @Test
+    fun `calculateAgeFromDob computes exact age and PatientProfile completionPercent scales properly`() {
+        // fixedNow is Dec 2025
+        val age = PreparationRuleEngine.calculateAgeFromDob("1990-06-15", fixedNow, utc)
+        assertEquals(35, age)
+        assertNull(PreparationRuleEngine.calculateAgeFromDob("invalid-date", fixedNow, utc))
+
+        val emptyProfile = PatientProfile()
+        assertEquals(0, emptyProfile.completionPercent())
+
+        val seededProfile = SeedData.defaultPatientProfile("test", fixedNow)
+        assertTrue("Expected seeded profile to be nearly complete", seededProfile.completionPercent() >= 90)
+    }
+
+    @Test
+    fun `isSlotAvailable prevents double booking on booked or nonexistent slots`() {
+        val slots = listOf(
+            AppointmentSlot(id = "slot_open", booked = false),
+            AppointmentSlot(id = "slot_taken", booked = true, bookedAppointmentId = "appt_1")
+        )
+        assertTrue(PreparationRuleEngine.isSlotAvailable(slots, "slot_open"))
+        assertFalse(PreparationRuleEngine.isSlotAvailable(slots, "slot_taken"))
+        assertFalse(PreparationRuleEngine.isSlotAvailable(slots, "slot_missing"))
+    }
+
+    @Test
+    fun `ultrasound abdomen generates 6h fasting window and full bladder preparation instructions`() {
+        val rules = SeedData.defaultProcedureRules("test").associateBy { it.procedureCode }
+        val usgRule = rules.getValue("ultrasound_abdomen")
+        val appt = sampleLabPanelAppointment(testCodes = emptyList()).copy(
+            procedureId = "ultrasound_abdomen",
+            procedureName = "Ultrasound Abdomen",
+            department = "Radiology & Imaging"
+        )
+        val plan = PreparationRuleEngine.generatePlan(appt, usgRule, fixedNow, utc)
+
+        assertTrue(plan.fastingWindow.hasFasting)
+        assertEquals(appt.appointmentEpochMs - 6 * 3_600_000L, plan.fastingWindow.stopFoodEpochMs)
+        assertTrue(plan.items.any { it.title.contains("bladder", ignoreCase = true) || it.detail.contains("bladder", ignoreCase = true) })
+    }
+
+    @Test
+    fun `unconfigured procedure rule emits deterministic medical safety fallback instead of inventing instructions`() {
+        val emptyRule = ProcedureRule(
+            id = "custom_unknown",
+            procedureCode = "custom_unknown",
+            procedureName = "Specialty Consult",
+            department = "Specialty Clinic",
+            fastingNoFoodHours = 0,
+            fastingWaterUntilHours = 0,
+            fastingNote = "",
+            requiredLabs = emptyList(),
+            medicationRules = emptyList(),
+            requiredDocuments = emptyList(),
+            logistics = emptyList()
+        )
+        val appt = sampleLabPanelAppointment(testCodes = emptyList()).copy(
+            procedureId = "custom_unknown",
+            procedureName = "Specialty Consult"
+        )
+        val plan = PreparationRuleEngine.generatePlan(appt, emptyRule, fixedNow, utc)
+
+        assertTrue(
+            "Expected mandatory safety fallback when no preparation protocol is configured",
+            plan.items.any {
+                it.title == PreparationRuleEngine.UNAVAILABLE_INSTRUCTIONS_MESSAGE &&
+                    it.requiresDoctorConfirmation
+            }
+        )
+    }
+
+    @Test
+    fun `cancelled appointment suppresses both simulated and smart notifications`() {
+        val rules = SeedData.defaultProcedureRules("test").associateBy { it.procedureCode }
+        val cancelledAppt = SeedData.defaultAppointments("test", fixedNow)
+            .first { it.id == "appt_ramesh_endoscopy" }
+            .copy(bookingStatus = AppointmentStatus.CANCELLED.name)
+        val plan = PreparationRuleEngine.generatePlan(cancelledAppt, rules.getValue("endoscopy"), fixedNow, utc)
+
+        assertTrue("Cancelled appointment must not emit simulated reminders", plan.simulatedReminders.isEmpty())
+
+        val smartSchedule = PreparationRuleEngine.buildSmartNotificationSchedule(
+            plans = listOf(plan),
+            nowEpochMs = fixedNow,
+            timeZone = utc
+        )
+        assertTrue("Cancelled appointment must not emit smart notifications", smartSchedule.isEmpty())
+    }
+
+    @Test
+    fun `smart notification schedule produces 4 stages plus follow-up and respects channel preferences`() {
+        val rules = SeedData.defaultProcedureRules("test").associateBy { it.procedureCode }
+        val appts = SeedData.defaultAppointments("test", fixedNow)
+        val activePlan = PreparationRuleEngine.generatePlan(
+            appts.first { it.id == "appt_ramesh_endoscopy" },
+            rules.getValue("endoscopy"),
+            fixedNow,
+            utc
+        )
+        val completedFollowUpPlan = PreparationRuleEngine.generatePlan(
+            appts.first { it.id == "appt_ramesh_completed_panel" },
+            rules.getValue("fasting_blood_test"),
+            fixedNow,
+            utc
+        )
+        val prefProfile = SeedData.defaultPatientProfile("test", fixedNow).copy(
+            notifyInApp = true,
+            notifyPush = false,
+            notifySms = true,
+            notifyEmail = false
+        )
+
+        val notifications = PreparationRuleEngine.buildSmartNotificationSchedule(
+            plans = listOf(activePlan, completedFollowUpPlan),
+            profile = prefProfile,
+            nowEpochMs = fixedNow,
+            timeZone = utc
+        )
+
+        val activeStages = notifications.filter { it.appointmentId == "appt_ramesh_endoscopy" }.map { it.stageLabel }.toSet()
+        assertEquals(setOf("On Booking", "24–48h Before", "Night Before", "2–3h Before"), activeStages)
+        assertTrue(notifications.any { it.appointmentId == "appt_ramesh_completed_panel" && it.isFollowUp })
+        assertTrue(notifications.all { it.channels == listOf("In-App", "SMS") })
+    }
+
+    @Test
+    fun `computePatientDashboardSummary accurately counts total, upcoming, completed, and pending reports`() {
+        val appts = listOf(
+            sampleLabPanelAppointment(emptyList()).copy(id = "a1", bookingStatus = AppointmentStatus.CONFIRMED.name),
+            sampleLabPanelAppointment(emptyList()).copy(id = "a2", bookingStatus = AppointmentStatus.COMPLETED.name, appointmentEpochMs = fixedNow - 86_400_000L),
+            sampleLabPanelAppointment(emptyList()).copy(id = "a3", bookingStatus = AppointmentStatus.CANCELLED.name)
+        )
+        val reps = listOf(
+            MedicalReport(id = "r1", status = ReportStatus.PENDING.name),
+            MedicalReport(id = "r2", status = ReportStatus.PROCESSING.name),
+            MedicalReport(id = "r3", status = ReportStatus.AVAILABLE.name)
+        )
+
+        val summary = PreparationRuleEngine.computePatientDashboardSummary(appts, reps, fixedNow)
+        assertEquals(3, summary.totalAppointments)
+        assertEquals(1, summary.upcomingAppointments)
+        assertEquals(1, summary.completedTests)
+        assertEquals(2, summary.pendingReports)
+    }
 }
+
 
 

@@ -62,6 +62,104 @@ service cloud.firestore {
              data.remindersSentCount is int && data.remindersSentCount >= 0 && data.remindersSentCount <= 100 &&
              data.lastReminderNote is string && data.lastReminderNote.size() <= 240 &&
              (!('testCodes' in data) || isValidStringList(data.testCodes, 20)) &&
+             (!('hospitalName' in data) || (data.hospitalName is string && data.hospitalName.size() <= 120)) &&
+             (!('location' in data) || (data.location is string && data.location.size() <= 160)) &&
+             (!('bookingStatus' in data) || (data.bookingStatus is string && data.bookingStatus in ['PENDING', 'CONFIRMED', 'COMPLETED', 'CANCELLED', 'RESCHEDULED'])) &&
+             (!('slotId' in data) || (data.slotId is string && data.slotId.size() <= 64)) &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 500)) &&
+             (!('reportStatus' in data) || (data.reportStatus is string && data.reportStatus in ['PENDING', 'PROCESSING', 'AVAILABLE', 'REVIEWED'])) &&
+             (!('followUpDateText' in data) || (data.followUpDateText is string && data.followUpDateText.size() <= 120)) &&
+             (!('followUpInstructions' in data) || (data.followUpInstructions is string && data.followUpInstructions.size() <= 600)) &&
+             (!('doctorNotes' in data) || (data.doctorNotes is string && data.doctorNotes.size() <= 800)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidPatientProfile(data, userId) {
+      return data.userId == userId &&
+             data.userId == request.auth.uid &&
+             data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120 &&
+             data.photoUri is string && data.photoUri.size() <= 400 &&
+             data.dateOfBirth is string && data.dateOfBirth.size() <= 20 &&
+             data.gender is string && data.gender.size() <= 40 &&
+             data.mobileNumber is string && data.mobileNumber.size() <= 30 &&
+             data.email is string && data.email.size() <= 120 &&
+             data.residentialAddress is string && data.residentialAddress.size() <= 300 &&
+             data.emergencyContactName is string && data.emergencyContactName.size() <= 120 &&
+             data.emergencyContactNumber is string && data.emergencyContactNumber.size() <= 30 &&
+             data.bloodGroup is string && data.bloodGroup.size() <= 12 &&
+             data.knownAllergies is string && data.knownAllergies.size() <= 400 &&
+             isValidStringList(data.existingConditions, 30) &&
+             isValidStringList(data.currentMedications, 30) &&
+             data.previousSurgeries is string && data.previousSurgeries.size() <= 400 &&
+             data.medicalHistory is string && data.medicalHistory.size() <= 800 &&
+             data.familyMedicalHistory is string && data.familyMedicalHistory.size() <= 600 &&
+             data.doctorNotes is string && data.doctorNotes.size() <= 800 &&
+             data.notifyInApp is bool &&
+             data.notifyPush is bool &&
+             data.notifySms is bool &&
+             data.notifyEmail is bool &&
+             data.lastUpdatedEpochMs is int && data.lastUpdatedEpochMs > 0 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidMedicalReport(data, userId) {
+      return data.userId == userId &&
+             data.userId == request.auth.uid &&
+             data.appointmentId is string && data.appointmentId.size() <= 64 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+             data.category is string && data.category.size() >= 1 && data.category.size() <= 60 &&
+             data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 160 &&
+             data.mimeType is string && data.mimeType.size() >= 1 && data.mimeType.size() <= 80 &&
+             data.fileUri is string && data.fileUri.size() <= 500 &&
+             data.status is string && data.status in ['PENDING', 'PROCESSING', 'AVAILABLE', 'REVIEWED'] &&
+             data.uploadedBy is string && data.uploadedBy.size() >= 1 && data.uploadedBy.size() <= 100 &&
+             data.uploadedEpochMs is int && data.uploadedEpochMs > 0 &&
+             data.notes is string && data.notes.size() <= 500 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidAppointmentSlot(data, userId) {
+      return data.userId == userId &&
+             data.userId == request.auth.uid &&
+             data.hospitalName is string && data.hospitalName.size() >= 1 && data.hospitalName.size() <= 120 &&
+             data.department is string && data.department.size() >= 1 && data.department.size() <= 100 &&
+             data.doctorId is string && data.doctorId.size() <= 64 &&
+             data.doctorName is string && data.doctorName.size() >= 1 && data.doctorName.size() <= 100 &&
+             data.location is string && data.location.size() <= 160 &&
+             data.slotEpochMs is int && data.slotEpochMs > 0 &&
+             data.dateLabel is string && data.dateLabel.size() >= 1 && data.dateLabel.size() <= 40 &&
+             data.timeLabel is string && data.timeLabel.size() >= 1 && data.timeLabel.size() <= 30 &&
+             data.booked is bool &&
+             data.bookedAppointmentId is string && data.bookedAppointmentId.size() <= 64 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidHospitalDoctor(data, userId) {
+      return data.userId == userId &&
+             data.userId == request.auth.uid &&
+             data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 100 &&
+             data.department is string && data.department.size() >= 1 && data.department.size() <= 100 &&
+             data.specialty is string && data.specialty.size() <= 160 &&
+             data.hospitalName is string && data.hospitalName.size() >= 1 && data.hospitalName.size() <= 120 &&
+             data.roomLocation is string && data.roomLocation.size() <= 160 &&
+             data.availableDays is string && data.availableDays.size() <= 80 &&
+             data.active is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidNotificationTemplate(data, userId) {
+      return data.userId == userId &&
+             data.userId == request.auth.uid &&
+             data.stageKey is string && data.stageKey in ['ON_BOOKING', 'PRE_24_48H', 'NIGHT_BEFORE', 'PRE_2_3H', 'FOLLOW_UP'] &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.bodyTemplate is string && data.bodyTemplate.size() >= 1 && data.bodyTemplate.size() <= 500 &&
+             data.hoursBefore is int && data.hoursBefore >= -1 && data.hoursBefore <= 168 &&
+             data.enabled is bool &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -137,8 +235,10 @@ service cloud.firestore {
                          incoming().keys().hasOnly([
                            'userId', 'accessCode', 'patientName', 'patientAge', 'patientDob',
                            'patientPhone', 'language', 'procedureId', 'procedureName', 'testCodes',
-                           'appointmentEpochMs', 'department', 'doctorName', 'medications',
-                           'conditions', 'allergies', 'pregnantStatus', 'mobilityNeeds',
+                           'appointmentEpochMs', 'department', 'doctorName', 'hospitalName',
+                           'location', 'bookingStatus', 'slotId', 'notes', 'reportStatus',
+                           'followUpDateText', 'followUpInstructions', 'doctorNotes',
+                           'medications', 'conditions', 'allergies', 'pregnantStatus', 'mobilityNeeds',
                            'portalOpened', 'completedItemIds', 'uploadedDocuments',
                            'rescheduleRequested', 'rescheduleReason', 'reschedulePreferredSlot',
                            'remindersSentCount', 'lastReminderNote', 'createdAt', 'updatedAt'
@@ -155,18 +255,188 @@ service cloud.firestore {
                            incoming().diff(existing()).affectedKeys().hasOnly([
                              'portalOpened', 'completedItemIds', 'uploadedDocuments', 'language', 'updatedAt'
                            ]) ||
-                           // Action: Reschedule request / resolution
+                           // Action: Reschedule request / slot reschedule / cancellation
                            incoming().diff(existing()).affectedKeys().hasOnly([
                              'rescheduleRequested', 'rescheduleReason', 'reschedulePreferredSlot',
-                             'appointmentEpochMs', 'updatedAt'
+                             'appointmentEpochMs', 'slotId', 'hospitalName', 'location',
+                             'department', 'doctorName', 'bookingStatus', 'updatedAt'
                            ]) ||
                            // Action: Staff reminder log
                            incoming().diff(existing()).affectedKeys().hasOnly([
                              'remindersSentCount', 'lastReminderNote', 'updatedAt'
+                           ]) ||
+                           // Action: Authorized staff clinical status, report status, follow-up & doctor notes
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'bookingStatus', 'reportStatus', 'followUpDateText',
+                             'followUpInstructions', 'doctorNotes', 'updatedAt'
                            ])
                          );
 
         allow delete: if isOwner(userId) && isValidId(appointmentId);
+      }
+
+      match /patient_profiles/{profileId} {
+        allow get: if isOwner(userId) && isValidId(profileId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(profileId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'fullName', 'photoUri', 'dateOfBirth', 'gender',
+                           'mobileNumber', 'email', 'residentialAddress', 'emergencyContactName',
+                           'emergencyContactNumber', 'bloodGroup', 'knownAllergies',
+                           'existingConditions', 'currentMedications', 'previousSurgeries',
+                           'medicalHistory', 'familyMedicalHistory', 'doctorNotes',
+                           'notifyInApp', 'notifyPush', 'notifySms', 'notifyEmail',
+                           'lastUpdatedEpochMs', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'fullName', 'photoUri', 'dateOfBirth', 'gender',
+                           'mobileNumber', 'email', 'residentialAddress', 'emergencyContactName',
+                           'emergencyContactNumber', 'bloodGroup', 'knownAllergies',
+                           'existingConditions', 'currentMedications', 'previousSurgeries',
+                           'medicalHistory', 'familyMedicalHistory', 'doctorNotes',
+                           'notifyInApp', 'notifyPush', 'notifySms', 'notifyEmail',
+                           'lastUpdatedEpochMs', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidPatientProfile(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(profileId) &&
+                         isValidPatientProfile(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'fullName', 'photoUri', 'dateOfBirth', 'gender', 'mobileNumber',
+                           'email', 'residentialAddress', 'emergencyContactName',
+                           'emergencyContactNumber', 'bloodGroup', 'knownAllergies',
+                           'existingConditions', 'currentMedications', 'previousSurgeries',
+                           'medicalHistory', 'familyMedicalHistory', 'doctorNotes',
+                           'notifyInApp', 'notifyPush', 'notifySms', 'notifyEmail',
+                           'lastUpdatedEpochMs', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(profileId);
+      }
+
+      match /medical_reports/{reportId} {
+        allow get: if isOwner(userId) && isValidId(reportId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(reportId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'appointmentId', 'title', 'category', 'fileName',
+                           'mimeType', 'fileUri', 'status', 'uploadedBy', 'uploadedEpochMs',
+                           'notes', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'appointmentId', 'title', 'category', 'fileName',
+                           'mimeType', 'fileUri', 'status', 'uploadedBy', 'uploadedEpochMs',
+                           'notes', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidMedicalReport(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(reportId) &&
+                         isValidMedicalReport(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'title', 'category', 'status', 'notes', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(reportId);
+      }
+
+      match /appointment_slots/{slotId} {
+        allow get: if isOwner(userId) && isValidId(slotId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(slotId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'hospitalName', 'department', 'doctorId', 'doctorName',
+                           'location', 'slotEpochMs', 'dateLabel', 'timeLabel', 'booked',
+                           'bookedAppointmentId', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'hospitalName', 'department', 'doctorId', 'doctorName',
+                           'location', 'slotEpochMs', 'dateLabel', 'timeLabel', 'booked',
+                           'bookedAppointmentId', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidAppointmentSlot(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(slotId) &&
+                         isValidAppointmentSlot(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'hospitalName', 'department', 'doctorId', 'doctorName', 'location',
+                           'slotEpochMs', 'dateLabel', 'timeLabel', 'booked',
+                           'bookedAppointmentId', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(slotId);
+      }
+
+      match /doctors/{doctorId} {
+        allow get: if isOwner(userId) && isValidId(doctorId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(doctorId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'fullName', 'department', 'specialty', 'hospitalName',
+                           'roomLocation', 'availableDays', 'active', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'fullName', 'department', 'specialty', 'hospitalName',
+                           'roomLocation', 'availableDays', 'active', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidHospitalDoctor(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(doctorId) &&
+                         isValidHospitalDoctor(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'fullName', 'department', 'specialty', 'hospitalName',
+                           'roomLocation', 'availableDays', 'active', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(doctorId);
+      }
+
+      match /notification_templates/{templateId} {
+        allow get: if isOwner(userId) && isValidId(templateId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(templateId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'stageKey', 'title', 'bodyTemplate',
+                           'hoursBefore', 'enabled', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'stageKey', 'title', 'bodyTemplate',
+                           'hoursBefore', 'enabled', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidNotificationTemplate(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(templateId) &&
+                         isValidNotificationTemplate(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().stageKey == existing().stageKey &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'title', 'bodyTemplate', 'hoursBefore', 'enabled', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(templateId);
       }
 
       match /procedure_rules/{ruleId} {

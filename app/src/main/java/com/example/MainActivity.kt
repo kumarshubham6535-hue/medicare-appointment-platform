@@ -40,8 +40,10 @@ import com.example.ui.PreVisitViewModel
 import com.example.ui.screens.AdminRuleEditorScreen
 import com.example.ui.screens.CreateAppointmentScreen
 import com.example.ui.screens.LandingScreen
+import com.example.ui.screens.PatientDashboardScreen
 import com.example.ui.screens.PatientHomeScreen
 import com.example.ui.screens.PatientVerifyScreen
+import com.example.ui.screens.SmartBookAppointmentScreen
 import com.example.ui.screens.StaffAuthScreen
 import com.example.ui.screens.StaffDashboardScreen
 import com.example.ui.screens.StaffPatientDetailScreen
@@ -51,6 +53,8 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 
 const val ROUTE_LANDING = "landing"
+const val ROUTE_PATIENT_DASHBOARD = "patient_dashboard"
+const val ROUTE_SMART_BOOKING = "smart_booking"
 const val ROUTE_PATIENT_VERIFY = "patient_verify"
 const val ROUTE_PATIENT_HOME = "patient_home/{appointmentId}"
 const val ROUTE_STAFF_AUTH = "staff_auth"
@@ -120,6 +124,13 @@ fun PreVisitAppRoot() {
         val labTests by vm.labTests.collectAsStateWithLifecycle()
         val auditLogs by vm.auditLogs.collectAsStateWithLifecycle()
         val analytics by vm.staffAnalytics.collectAsStateWithLifecycle()
+        val patientProfile by vm.patientProfile.collectAsStateWithLifecycle()
+        val medicalReports by vm.medicalReports.collectAsStateWithLifecycle()
+        val appointmentSlots by vm.appointmentSlots.collectAsStateWithLifecycle()
+        val doctors by vm.doctors.collectAsStateWithLifecycle()
+        val notificationTemplates by vm.notificationTemplates.collectAsStateWithLifecycle()
+        val dashboardSummary by vm.patientDashboardSummary.collectAsStateWithLifecycle()
+        val smartNotifications by vm.smartNotifications.collectAsStateWithLifecycle()
         val syncError by vm.syncError.collectAsStateWithLifecycle()
         val snackbarMsg by vm.snackbarMessage.collectAsStateWithLifecycle()
         val explainTarget by vm.explainTargetItem.collectAsStateWithLifecycle()
@@ -144,7 +155,8 @@ fun PreVisitAppRoot() {
                     LandingScreen(
                         isStaffSignedIn = uid != null,
                         staffDisplayName = displayName,
-                        onPatientSelected = { navController.navigate(ROUTE_PATIENT_VERIFY) },
+                        onPatientSelected = { navController.navigate(ROUTE_PATIENT_DASHBOARD) },
+                        onOpenPassCodeVerify = { navController.navigate(ROUTE_PATIENT_VERIFY) },
                         onStaffSelected = {
                             if (uid != null) {
                                 navController.navigate(ROUTE_STAFF_DASHBOARD)
@@ -152,6 +164,50 @@ fun PreVisitAppRoot() {
                                 navController.navigate(ROUTE_STAFF_AUTH)
                             }
                         }
+                    )
+                }
+
+                composable(ROUTE_PATIENT_DASHBOARD) {
+                    PatientDashboardScreen(
+                        profile = patientProfile,
+                        summary = dashboardSummary,
+                        plans = plans,
+                        reports = medicalReports,
+                        slots = appointmentSlots,
+                        smartNotifications = smartNotifications,
+                        onBookNewAppointment = { navController.navigate(ROUTE_SMART_BOOKING) },
+                        onOpenPreparationGuide = { appointmentId ->
+                            vm.clearQaForPatient()
+                            navController.navigate("patient_home/$appointmentId")
+                        },
+                        onOpenAccessCodeVerify = { navController.navigate(ROUTE_PATIENT_VERIFY) },
+                        onSaveProfile = { updated -> vm.savePatientProfile(updated) },
+                        onUploadMedicalReport = { report -> vm.addMedicalReport(report) },
+                        onCancelAppointment = { apptId, slotId -> vm.cancelAppointment(apptId, slotId) },
+                        onRescheduleToSlot = { apptId, oldSlotId, newSlot ->
+                            vm.rescheduleAppointmentToSlot(apptId, oldSlotId, newSlot)
+                        },
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+
+                composable(ROUTE_SMART_BOOKING) {
+                    SmartBookAppointmentScreen(
+                        profile = patientProfile,
+                        doctors = doctors,
+                        slots = appointmentSlots,
+                        rules = rules,
+                        labTests = labTests,
+                        onConfirmBooking = { appt, slotId, onSuccess, onError ->
+                            vm.bookSmartAppointment(appt, slotId, onSuccess, onError)
+                        },
+                        onOpenBookedPrepGuide = { bookedId ->
+                            vm.clearQaForPatient()
+                            navController.navigate("patient_home/$bookedId") {
+                                popUpTo(ROUTE_SMART_BOOKING) { inclusive = true }
+                            }
+                        },
+                        onBack = { navController.popBackStack() }
                     )
                 }
 
@@ -195,6 +251,9 @@ fun PreVisitAppRoot() {
                             onDismissExplain = { vm.dismissExplanation() },
                             onAskQuestion = { q, lang -> vm.askPatientQuestion(q, plan, lang) },
                             onPortalOpened = { vm.markPortalOpened(appointmentId) },
+                            onCancelAppointment = {
+                                vm.cancelAppointment(appointmentId, plan.appointment.slotId)
+                            },
                             onBack = { navController.popBackStack() }
                         )
                     }
@@ -264,6 +323,17 @@ fun PreVisitAppRoot() {
                             StaffPatientDetailScreen(
                                 plan = plan,
                                 onSendReminder = { note -> vm.sendStaffReminder(appointmentId, note) },
+                                onUpdateStaffRecord = { bStatus, rStatus, fuDate, fuInstr, notes ->
+                                    vm.updateAppointmentStaffRecord(
+                                        appointmentId = appointmentId,
+                                        bookingStatus = bStatus,
+                                        reportStatus = rStatus,
+                                        followUpDateText = fuDate,
+                                        followUpInstructions = fuInstr,
+                                        doctorNotes = notes
+                                    )
+                                },
+                                onPublishReport = { report -> vm.addMedicalReport(report) },
                                 onPreviewAsPatient = {
                                     vm.clearQaForPatient()
                                     navController.navigate("patient_home/$appointmentId")
@@ -305,12 +375,18 @@ fun PreVisitAppRoot() {
                             rules = rules,
                             labTests = labTests,
                             auditLogs = auditLogs,
+                            doctors = doctors,
+                            slots = appointmentSlots,
+                            notificationTemplates = notificationTemplates,
                             onSaveRule = { updatedRule, summary ->
                                 vm.saveProcedureRule(updatedRule, summary)
                             },
                             onSaveLabTest = { updatedTest, summary ->
                                 vm.saveLabTestDefinition(updatedTest, summary)
                             },
+                            onSaveDoctor = { doc -> vm.saveDoctor(doc) },
+                            onSaveSlot = { slot -> vm.saveAppointmentSlot(slot) },
+                            onSaveTemplate = { tpl -> vm.saveNotificationTemplate(tpl) },
                             onBack = { navController.popBackStack() }
                         )
                     }

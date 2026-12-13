@@ -24,6 +24,8 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.MedicalServices
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Tune
@@ -38,10 +40,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -58,10 +60,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.example.domain.AppointmentSlot
 import com.example.domain.AuditLog
+import com.example.domain.HospitalDoctor
 import com.example.domain.LabRequirement
 import com.example.domain.LabTestDefinition
 import com.example.domain.MedicationRule
+import com.example.domain.NotificationTemplate
 import com.example.domain.PreparationRuleEngine
 import com.example.domain.ProcedureRule
 
@@ -71,8 +76,14 @@ fun AdminRuleEditorScreen(
     rules: List<ProcedureRule>,
     labTests: List<LabTestDefinition> = emptyList(),
     auditLogs: List<AuditLog>,
+    doctors: List<HospitalDoctor> = emptyList(),
+    slots: List<AppointmentSlot> = emptyList(),
+    notificationTemplates: List<NotificationTemplate> = emptyList(),
     onSaveRule: (ProcedureRule, String) -> Unit,
     onSaveLabTest: (LabTestDefinition, String) -> Unit = { _, _ -> },
+    onSaveDoctor: (HospitalDoctor) -> Unit = {},
+    onSaveSlot: (AppointmentSlot) -> Unit = {},
+    onSaveTemplate: (NotificationTemplate) -> Unit = {},
     onBack: () -> Unit
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -138,8 +149,9 @@ fun AdminRuleEditorScreen(
                 .padding(innerPadding),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            TabRow(
+            ScrollableTabRow(
                 selectedTabIndex = selectedTab,
+                edgePadding = 12.dp,
                 containerColor = MaterialTheme.colorScheme.surface
             ) {
                 Tab(
@@ -159,6 +171,20 @@ fun AdminRuleEditorScreen(
                 Tab(
                     selected = selectedTab == 2,
                     onClick = { selectedTab = 2 },
+                    text = { Text("Doctors & Slots") },
+                    icon = { Icon(Icons.Rounded.MedicalServices, contentDescription = null) },
+                    modifier = Modifier.testTag("admin_tab_doctors_slots")
+                )
+                Tab(
+                    selected = selectedTab == 3,
+                    onClick = { selectedTab = 3 },
+                    text = { Text("Templates") },
+                    icon = { Icon(Icons.Rounded.NotificationsActive, contentDescription = null) },
+                    modifier = Modifier.testTag("admin_tab_templates")
+                )
+                Tab(
+                    selected = selectedTab == 4,
+                    onClick = { selectedTab = 4 },
                     text = { Text("Audit (${auditLogs.size})") },
                     icon = { Icon(Icons.Rounded.History, contentDescription = null) },
                     modifier = Modifier.testTag("admin_tab_audit")
@@ -546,6 +572,18 @@ fun AdminRuleEditorScreen(
                 LabTestCatalogTab(
                     labTests = labTests,
                     onSaveLabTest = onSaveLabTest
+                )
+            } else if (selectedTab == 2) {
+                DoctorsAndSlotsAdminTab(
+                    doctors = doctors,
+                    slots = slots,
+                    onSaveDoctor = onSaveDoctor,
+                    onSaveSlot = onSaveSlot
+                )
+            } else if (selectedTab == 3) {
+                NotificationTemplatesAdminTab(
+                    templates = notificationTemplates,
+                    onSaveTemplate = onSaveTemplate
                 )
             } else {
                 LazyColumn(

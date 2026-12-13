@@ -43,25 +43,54 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.UploadFile
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import com.example.domain.AppointmentStatus
+import com.example.domain.MedicalReport
 import com.example.domain.PatientPreparationPlan
 import com.example.domain.PreparationRuleEngine
+import com.example.domain.ReportStatus
+import com.example.ui.components.BookingStatusBadge
 import com.example.ui.components.CategoryIconBadge
 import com.example.ui.components.ReadinessBadge
 import com.example.ui.components.ReadinessProgressRing
+import com.example.ui.components.ReportStatusBadge
 import com.example.ui.theme.StatusReadyBg
 import com.example.ui.theme.StatusReadyFg
 import com.example.ui.theme.StatusRiskBg
 import com.example.ui.theme.StatusRiskFg
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun StaffPatientDetailScreen(
     plan: PatientPreparationPlan,
     onSendReminder: (String) -> Unit,
+    onUpdateStaffRecord: (
+        bookingStatus: String,
+        reportStatus: String,
+        followUpDateText: String,
+        followUpInstructions: String,
+        doctorNotes: String
+    ) -> Unit = { _, _, _, _, _ -> },
+    onPublishReport: (MedicalReport) -> Unit = {},
     onPreviewAsPatient: () -> Unit,
     onBack: () -> Unit
 ) {
     val appt = plan.appointment
+    var selectedBookingStatus by remember(appt) { mutableStateOf(appt.parsedBookingStatus()) }
+    var selectedReportStatus by remember(appt) { mutableStateOf(appt.parsedReportStatus()) }
+    var followUpDate by remember(appt) { mutableStateOf(appt.followUpDateText) }
+    var followUpInstructions by remember(appt) { mutableStateOf(appt.followUpInstructions) }
+    var doctorNotes by remember(appt) { mutableStateOf(appt.doctorNotes) }
+    var newReportTitle by remember { mutableStateOf("") }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -110,7 +139,10 @@ fun StaffPatientDetailScreen(
                                 )
                                 Spacer(Modifier.width(16.dp))
                                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    ReadinessBadge(status = plan.readinessStatus)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        BookingStatusBadge(status = appt.parsedBookingStatus())
+                                        ReadinessBadge(status = plan.readinessStatus)
+                                    }
                                     Text(appt.procedureName, style = MaterialTheme.typography.titleMedium)
                                     Text(
                                         text = PreparationRuleEngine.formatDateTime(appt.appointmentEpochMs),
@@ -222,6 +254,129 @@ fun StaffPatientDetailScreen(
                                         style = MaterialTheme.typography.bodySmall,
                                         color = StatusRiskFg
                                     )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Authorized Staff: Status, Report & Post-Visit Follow-Up Panel
+                item {
+                    Card(
+                        shape = RoundedCornerShape(18.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Clinical Status, Report & Follow-Up",
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                                )
+                                ReportStatusBadge(selectedReportStatus)
+                            }
+                            Text("Appointment Status", style = MaterialTheme.typography.labelMedium)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                AppointmentStatus.entries.forEach { st ->
+                                    FilterChip(
+                                        selected = selectedBookingStatus == st,
+                                        onClick = { selectedBookingStatus = st },
+                                        label = { Text(st.label) }
+                                    )
+                                }
+                            }
+                            Text("Test Report Status", style = MaterialTheme.typography.labelMedium)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                ReportStatus.entries.forEach { rst ->
+                                    FilterChip(
+                                        selected = selectedReportStatus == rst,
+                                        onClick = { selectedReportStatus = rst },
+                                        label = { Text(rst.label) }
+                                    )
+                                }
+                            }
+                            OutlinedTextField(
+                                value = followUpDate,
+                                onValueChange = { followUpDate = it },
+                                label = { Text("Recommended Follow-Up Date / Time") },
+                                placeholder = { Text("e.g., 28 Dec • 10:30 AM") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedTextField(
+                                value = followUpInstructions,
+                                onValueChange = { followUpInstructions = it },
+                                label = { Text("Authorized Follow-Up Instructions") },
+                                minLines = 2,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedTextField(
+                                value = doctorNotes,
+                                onValueChange = { doctorNotes = it },
+                                label = { Text("Doctor's Notes (Visible Read-Only to Patient)") },
+                                minLines = 2,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Button(
+                                onClick = {
+                                    onUpdateStaffRecord(
+                                        selectedBookingStatus.name,
+                                        selectedReportStatus.name,
+                                        followUpDate,
+                                        followUpInstructions,
+                                        doctorNotes
+                                    )
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("staff_save_clinical_record_button")
+                            ) {
+                                Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Save Status & Follow-Up")
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                OutlinedTextField(
+                                    value = newReportTitle,
+                                    onValueChange = { newReportTitle = it },
+                                    label = { Text("Publish Hospital Test Report Title") },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                OutlinedButton(
+                                    onClick = {
+                                        val clean = newReportTitle.trim().ifBlank { "${appt.procedureName} Official Report" }
+                                        onPublishReport(
+                                            MedicalReport(
+                                                appointmentId = appt.id,
+                                                title = clean,
+                                                category = "Lab Report",
+                                                fileName = "${clean.replace(" ", "_")}.pdf",
+                                                mimeType = "application/pdf",
+                                                fileUri = "",
+                                                status = selectedReportStatus.name,
+                                                uploadedBy = appt.doctorName.ifBlank { "DSU Hospital Staff" },
+                                                uploadedEpochMs = System.currentTimeMillis(),
+                                                notes = doctorNotes.ifBlank { "Published by authorized DSU Hospital clinical team." }
+                                            )
+                                        )
+                                        newReportTitle = ""
+                                    },
+                                    modifier = Modifier.height(52.dp)
+                                ) {
+                                    Icon(Icons.Rounded.UploadFile, contentDescription = "Publish report", modifier = Modifier.size(18.dp))
                                 }
                             }
                         }

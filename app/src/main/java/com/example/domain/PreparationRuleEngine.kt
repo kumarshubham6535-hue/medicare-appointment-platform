@@ -18,9 +18,25 @@ object PreparationRuleEngine {
 
     val HOSPITAL_TIME_ZONE: TimeZone = TimeZone.getTimeZone("Asia/Kolkata")
 
+    const val UNAVAILABLE_INSTRUCTIONS_MESSAGE: String =
+        "Please contact your healthcare provider for preparation instructions."
+
     private val BLOOD_THINNER_KEYWORDS = listOf(
         "warfarin", "clopidogrel", "apixaban", "rivaroxaban", "dabigatran", "heparin", "blood thinner"
     )
+
+    fun calculateAgeFromDob(
+        dob: String,
+        nowEpochMs: Long = System.currentTimeMillis(),
+        timeZone: TimeZone = HOSPITAL_TIME_ZONE
+    ): Int? = computeAgeFromIsoDob(dob, nowEpochMs, timeZone)
+
+    fun isSlotAvailable(slots: List<AppointmentSlot>, slotId: String): Boolean {
+        val cleanId = slotId.trim()
+        if (cleanId.isEmpty()) return false
+        val slot = slots.firstOrNull { it.id == cleanId } ?: return false
+        return !slot.booked
+    }
 
     fun formatDateTime(epochMs: Long, timeZone: TimeZone = HOSPITAL_TIME_ZONE): String {
         val sdf = SimpleDateFormat("h:mm a 'on' d MMM", Locale.ENGLISH)
@@ -533,6 +549,33 @@ object PreparationRuleEngine {
             )
         }
 
+        // 6b. Medical Safety Fallback: never invent or assume instructions if none are configured
+        val hasAnyConfiguredGuidance = hasFasting ||
+            linkedTests.isNotEmpty() ||
+            applicableLabs.isNotEmpty() ||
+            rule.parsedMedicationRules().isNotEmpty() ||
+            rule.requiredDocuments.isNotEmpty() ||
+            rule.logistics.isNotEmpty() ||
+            rule.fastingNote.isNotBlank()
+
+        if (!hasAnyConfiguredGuidance) {
+            val fallbackId = "fallback_provider_${rule.procedureCode.ifBlank { "unknown" }}"
+            val dueMs = apptMs - DAY_MS
+            items.add(
+                ChecklistItem(
+                    id = fallbackId,
+                    title = UNAVAILABLE_INSTRUCTIONS_MESSAGE,
+                    detail = "No approved preparation protocol is currently stored for ${appointment.procedureName.ifBlank { "this appointment" }}. $UNAVAILABLE_INSTRUCTIONS_MESSAGE",
+                    category = ChecklistCategory.LOGISTICS,
+                    phase = TimelinePhase.ONE_DAY_BEFORE,
+                    dueEpochMs = dueMs,
+                    formattedDueTime = "Confirm with care team",
+                    requiresDoctorConfirmation = true,
+                    completed = fallbackId in completedSet
+                )
+            )
+        }
+
         // Chronological sorting (phase first, then dueEpochMs)
         val sortedItems = items.sortedWith(compareBy<ChecklistItem> { it.phase.order }.thenBy { it.dueEpochMs })
 
@@ -656,6 +699,9 @@ object PreparationRuleEngine {
         nowEpochMs: Long,
         timeZone: TimeZone
     ): List<ReminderSimulationItem> {
+        if (appointment.parsedBookingStatus() == AppointmentStatus.CANCELLED) {
+            return emptyList()
+        }
         val apptMs = appointment.appointmentEpochMs
         val firstLab = items.firstOrNull { it.category == ChecklistCategory.LABS }?.title
         val firstMed = items.firstOrNull { it.category == ChecklistCategory.MEDICATION }?.title
@@ -746,6 +792,213 @@ object PreparationRuleEngine {
             highRiskCount = highRisk,
             rescheduleCount = reschedules,
             topMissedItems = topMissed
+        )
+    }
+
+    /**
+     * Builds the patient's 4-stage reminder cadence (On Booking, 24–48h Before, Night Before,
+     * 2–3h Before) plus Follow-Up reminders when present.
+     * Strictly suppresses reminders for CANCELLED appointments and respects channel preferences.
+     */
+    fun buildSmartNotificationSchedule(
+        plans: List<PatientPreparationPlan>,
+        templates: List<NotificationTemplate> = SeedData.defaultNotificationTemplates(),
+        profile: PatientProfile = SeedData.defaultPatientProfile(),
+        nowEpochMs: Long = System.currentTimeMillis(),
+        timeZone: TimeZone = HOSPITAL_TIME_ZONE
+    ): List<SmartNotificationItem> {
+        val channels = buildList {
+            if (profile.notifyInApp) add("In-App")
+            if (profile.notifyPush) add("Push")
+            if (profile.notifySms) add("SMS")
+            if (profile.notifyEmail) add("Email")
+        }.ifEmpty { listOf("In-App") }
+
+        val templateByStage = templates.associateBy { it.stageKey.trim().uppercase(Locale.ENGLISH) }
+        val results = mutableListOf<SmartNotificationItem>()
+
+        plans.forEach { plan ->
+            val appt = plan.appointment
+            val status = appt.parsedBookingStatus()
+            if (status == AppointmentStatus.CANCELLED) {
+                return@forEach
+            }
+
+            val apptMs = appt.appointmentEpochMs
+            val dateTimeText = formatDateTime(apptMs, timeZone)
+            val fastingSummary = if (plan.fastingWindow.hasFasting) {
+                "Stop eating by ${plan.fastingWindow.formattedStopFood}."
+            } else {
+                "No fasting required for this visit."
+            }
+            val waterSummary = if (plan.fastingWindow.hasFasting) {
+                "Water guidance: ${plan.fastingWindow.formattedStopWater}."
+            } else {
+                "Stay comfortably hydrated."
+            }
+
+            fun renderTemplate(stageKey: String, defaultBody: String): String {
+                val tpl = templateByStage[stageKey]
+                val raw = tpl?.bodyTemplate?.takeIf { it.isNotBlank() } ?: defaultBody
+                return raw
+                    .replace("{procedure}", appt.procedureName)
+                    .replace("{doctor}", appt.doctorName)
+                    .replace("{hospital}", appt.hospitalName.ifBlank { "DSU Hospital" })
+                    .replace("{location}", appt.location.ifBlank { appt.department })
+                    .replace("{dateTime}", dateTimeText)
+                    .replace("{code}", appt.accessCode)
+                    .replace("{fastingSummary}", fastingSummary)
+                    .replace("{waterSummary}", waterSummary)
+                    .replace("{followUpSummary}", appt.followUpInstructions.ifBlank { "Check your report status and follow-up date." })
+            }
+
+            fun isStageEnabled(stageKey: String): Boolean {
+                return templateByStage[stageKey]?.enabled ?: true
+            }
+
+            if (status != AppointmentStatus.COMPLETED) {
+                if (isStageEnabled("ON_BOOKING")) {
+                    val onBookingMs = minOf(nowEpochMs, apptMs - 48 * HOUR_MS)
+                    results.add(
+                        SmartNotificationItem(
+                            id = "notif_${appt.id}_on_booking",
+                            appointmentId = appt.id,
+                            appointmentTitle = appt.procedureName,
+                            stageLabel = "On Booking",
+                            title = templateByStage["ON_BOOKING"]?.title ?: "Booking Confirmation & Initial Preparation",
+                            message = renderTemplate(
+                                "ON_BOOKING",
+                                "Confirmed: ${appt.procedureName} with ${appt.doctorName} on $dateTimeText. Review your Before Your Visit guide."
+                            ),
+                            scheduledEpochMs = onBookingMs,
+                            scheduledTimeText = "Sent on booking",
+                            channels = channels,
+                            sent = true,
+                            isFollowUp = false
+                        )
+                    )
+                }
+
+                if (isStageEnabled("PRE_24_48H")) {
+                    val hours = (templateByStage["PRE_24_48H"]?.hoursBefore ?: 36).coerceIn(24, 48)
+                    val ms = apptMs - hours * HOUR_MS
+                    results.add(
+                        SmartNotificationItem(
+                            id = "notif_${appt.id}_24_48h",
+                            appointmentId = appt.id,
+                            appointmentTitle = appt.procedureName,
+                            stageLabel = "24–48h Before",
+                            title = templateByStage["PRE_24_48H"]?.title ?: "24–48 Hours Before Visit",
+                            message = renderTemplate(
+                                "PRE_24_48H",
+                                "Upcoming: ${appt.procedureName} on $dateTimeText. Check labs and medication confirmations."
+                            ),
+                            scheduledEpochMs = ms,
+                            scheduledTimeText = formatDateTime(ms, timeZone),
+                            channels = channels,
+                            sent = ms <= nowEpochMs,
+                            isFollowUp = false
+                        )
+                    )
+                }
+
+                if (isStageEnabled("NIGHT_BEFORE")) {
+                    val hours = (templateByStage["NIGHT_BEFORE"]?.hoursBefore ?: 14).coerceIn(10, 20)
+                    val ms = apptMs - hours * HOUR_MS
+                    results.add(
+                        SmartNotificationItem(
+                            id = "notif_${appt.id}_night_before",
+                            appointmentId = appt.id,
+                            appointmentTitle = appt.procedureName,
+                            stageLabel = "Night Before",
+                            title = templateByStage["NIGHT_BEFORE"]?.title ?: "Night Before Preparation Checklist",
+                            message = renderTemplate(
+                                "NIGHT_BEFORE",
+                                "Tomorrow is your ${appt.procedureName}. $fastingSummary"
+                            ),
+                            scheduledEpochMs = ms,
+                            scheduledTimeText = formatDateTime(ms, timeZone),
+                            channels = channels,
+                            sent = ms <= nowEpochMs,
+                            isFollowUp = false
+                        )
+                    )
+                }
+
+                if (isStageEnabled("PRE_2_3H")) {
+                    val hours = (templateByStage["PRE_2_3H"]?.hoursBefore ?: 3).coerceIn(2, 4)
+                    val ms = apptMs - hours * HOUR_MS
+                    results.add(
+                        SmartNotificationItem(
+                            id = "notif_${appt.id}_2_3h",
+                            appointmentId = appt.id,
+                            appointmentTitle = appt.procedureName,
+                            stageLabel = "2–3h Before",
+                            title = templateByStage["PRE_2_3H"]?.title ?: "2–3 Hours Before Visit",
+                            message = renderTemplate(
+                                "PRE_2_3H",
+                                "Final reminder for ${appt.procedureName}. $waterSummary"
+                            ),
+                            scheduledEpochMs = ms,
+                            scheduledTimeText = formatDateTime(ms, timeZone),
+                            channels = channels,
+                            sent = ms <= nowEpochMs,
+                            isFollowUp = false
+                        )
+                    )
+                }
+            }
+
+            if (isStageEnabled("FOLLOW_UP") &&
+                (appt.followUpDateText.isNotBlank() || appt.followUpInstructions.isNotBlank())
+            ) {
+                val followUpMs = maxOf(apptMs + DAY_MS, nowEpochMs + 12 * HOUR_MS)
+                results.add(
+                    SmartNotificationItem(
+                        id = "notif_${appt.id}_follow_up",
+                        appointmentId = appt.id,
+                        appointmentTitle = appt.procedureName,
+                        stageLabel = "Follow-Up",
+                        title = templateByStage["FOLLOW_UP"]?.title ?: "Post-Visit Report & Follow-Up Reminder",
+                        message = renderTemplate(
+                            "FOLLOW_UP",
+                            "Follow-up for ${appt.procedureName} (${appt.followUpDateText}): ${appt.followUpInstructions}"
+                        ),
+                        scheduledEpochMs = followUpMs,
+                        scheduledTimeText = appt.followUpDateText.ifBlank { formatDateOnly(followUpMs, timeZone) },
+                        channels = channels,
+                        sent = false,
+                        isFollowUp = true
+                    )
+                )
+            }
+        }
+
+        return results.sortedBy { it.scheduledEpochMs }
+    }
+
+    fun computePatientDashboardSummary(
+        appointments: List<Appointment>,
+        reports: List<MedicalReport>,
+        nowEpochMs: Long = System.currentTimeMillis()
+    ): PatientDashboardSummary {
+        val total = appointments.size
+        val upcoming = appointments.count { appt ->
+            val st = appt.parsedBookingStatus()
+            st != AppointmentStatus.CANCELLED &&
+                st != AppointmentStatus.COMPLETED &&
+                appt.appointmentEpochMs >= nowEpochMs - 2 * HOUR_MS
+        }
+        val completed = appointments.count { it.parsedBookingStatus() == AppointmentStatus.COMPLETED }
+        val pendingReports = reports.count { rep ->
+            val st = rep.parsedStatus()
+            st == ReportStatus.PENDING || st == ReportStatus.PROCESSING
+        }
+        return PatientDashboardSummary(
+            totalAppointments = total,
+            upcomingAppointments = upcoming,
+            completedTests = completed,
+            pendingReports = pendingReports
         )
     }
 }

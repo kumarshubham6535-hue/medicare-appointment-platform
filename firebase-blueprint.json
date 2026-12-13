@@ -2,10 +2,10 @@
   "entities": {
     "Appointment": {
       "title": "Appointment",
-      "description": "Patient pre-visit appointment record with clinical profile, checklist completion, uploaded mock documents, and reschedule state.",
+      "description": "Patient pre-visit appointment record with clinical profile, booking status, slot link, checklist completion, uploaded documents, follow-up, and reschedule state.",
       "type": "object",
       "properties": {
-        "userId": { "type": "string", "description": "Owner coordinator UID" },
+        "userId": { "type": "string", "description": "Owner UID" },
         "accessCode": { "type": "string", "description": "Short unique patient link/QR code" },
         "patientName": { "type": "string", "description": "Patient full name" },
         "patientAge": { "type": "integer", "description": "Patient age in years" },
@@ -18,6 +18,15 @@
         "appointmentEpochMs": { "type": "integer", "description": "Scheduled procedure epoch timestamp in milliseconds" },
         "department": { "type": "string", "description": "Hospital department" },
         "doctorName": { "type": "string", "description": "Attending clinician name" },
+        "hospitalName": { "type": "string", "description": "Hospital or diagnostic centre name" },
+        "location": { "type": "string", "description": "Building, floor, or suite location" },
+        "bookingStatus": { "type": "string", "enum": ["PENDING", "CONFIRMED", "COMPLETED", "CANCELLED", "RESCHEDULED"] },
+        "slotId": { "type": "string", "description": "Linked appointment_slots document ID" },
+        "notes": { "type": "string", "description": "Additional patient booking notes" },
+        "reportStatus": { "type": "string", "enum": ["PENDING", "PROCESSING", "AVAILABLE", "REVIEWED"] },
+        "followUpDateText": { "type": "string", "description": "Recommended follow-up date and time text" },
+        "followUpInstructions": { "type": "string", "description": "Authorized doctor follow-up instructions" },
+        "doctorNotes": { "type": "string", "description": "Authorized doctor clinical notes" },
         "medications": { "type": "array", "description": "Current patient medications" },
         "conditions": { "type": "array", "description": "Existing medical conditions" },
         "allergies": { "type": "string", "description": "Known allergies" },
@@ -41,6 +50,134 @@
         "mobilityNeeds", "portalOpened", "completedItemIds", "uploadedDocuments",
         "rescheduleRequested", "rescheduleReason", "reschedulePreferredSlot",
         "remindersSentCount", "lastReminderNote", "createdAt", "updatedAt"
+      ]
+    },
+    "PatientProfile": {
+      "title": "PatientProfile",
+      "description": "Authenticated patient's personal details, medical history, notification preferences, and staff-authored doctor notes.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "fullName": { "type": "string" },
+        "photoUri": { "type": "string" },
+        "dateOfBirth": { "type": "string" },
+        "gender": { "type": "string" },
+        "mobileNumber": { "type": "string" },
+        "email": { "type": "string" },
+        "residentialAddress": { "type": "string" },
+        "emergencyContactName": { "type": "string" },
+        "emergencyContactNumber": { "type": "string" },
+        "bloodGroup": { "type": "string" },
+        "knownAllergies": { "type": "string" },
+        "existingConditions": { "type": "array" },
+        "currentMedications": { "type": "array" },
+        "previousSurgeries": { "type": "string" },
+        "medicalHistory": { "type": "string" },
+        "familyMedicalHistory": { "type": "string" },
+        "doctorNotes": { "type": "string" },
+        "notifyInApp": { "type": "boolean" },
+        "notifyPush": { "type": "boolean" },
+        "notifySms": { "type": "boolean" },
+        "notifyEmail": { "type": "boolean" },
+        "lastUpdatedEpochMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "fullName", "photoUri", "dateOfBirth", "gender", "mobileNumber", "email",
+        "residentialAddress", "emergencyContactName", "emergencyContactNumber", "bloodGroup",
+        "knownAllergies", "existingConditions", "currentMedications", "previousSurgeries",
+        "medicalHistory", "familyMedicalHistory", "doctorNotes", "notifyInApp", "notifyPush",
+        "notifySms", "notifyEmail", "lastUpdatedEpochMs", "createdAt", "updatedAt"
+      ]
+    },
+    "MedicalReport": {
+      "title": "MedicalReport",
+      "description": "Uploaded or hospital-published patient test report metadata and review status.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "appointmentId": { "type": "string" },
+        "title": { "type": "string" },
+        "category": { "type": "string" },
+        "fileName": { "type": "string" },
+        "mimeType": { "type": "string" },
+        "fileUri": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "PROCESSING", "AVAILABLE", "REVIEWED"] },
+        "uploadedBy": { "type": "string" },
+        "uploadedEpochMs": { "type": "integer" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "appointmentId", "title", "category", "fileName", "mimeType", "fileUri",
+        "status", "uploadedBy", "uploadedEpochMs", "notes", "createdAt", "updatedAt"
+      ]
+    },
+    "AppointmentSlot": {
+      "title": "AppointmentSlot",
+      "description": "Bookable appointment time slot managed by hospital staff with double-booking prevention flag.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "hospitalName": { "type": "string" },
+        "department": { "type": "string" },
+        "doctorId": { "type": "string" },
+        "doctorName": { "type": "string" },
+        "location": { "type": "string" },
+        "slotEpochMs": { "type": "integer" },
+        "dateLabel": { "type": "string" },
+        "timeLabel": { "type": "string" },
+        "booked": { "type": "boolean" },
+        "bookedAppointmentId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "hospitalName", "department", "doctorId", "doctorName", "location",
+        "slotEpochMs", "dateLabel", "timeLabel", "booked", "bookedAppointmentId",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "HospitalDoctor": {
+      "title": "HospitalDoctor",
+      "description": "Clinician directory entry managed by hospital administrators.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "fullName": { "type": "string" },
+        "department": { "type": "string" },
+        "specialty": { "type": "string" },
+        "hospitalName": { "type": "string" },
+        "roomLocation": { "type": "string" },
+        "availableDays": { "type": "string" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "fullName", "department", "specialty", "hospitalName",
+        "roomLocation", "availableDays", "active", "createdAt", "updatedAt"
+      ]
+    },
+    "NotificationTemplate": {
+      "title": "NotificationTemplate",
+      "description": "Configurable reminder stage template for patient appointment notifications.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "stageKey": { "type": "string", "enum": ["ON_BOOKING", "PRE_24_48H", "NIGHT_BEFORE", "PRE_2_3H", "FOLLOW_UP"] },
+        "title": { "type": "string" },
+        "bodyTemplate": { "type": "string" },
+        "hoursBefore": { "type": "integer" },
+        "enabled": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "stageKey", "title", "bodyTemplate", "hoursBefore",
+        "enabled", "createdAt", "updatedAt"
       ]
     },
     "ProcedureRule": {
@@ -116,7 +253,27 @@
   "firestore": {
     "/users/{userId}/appointments/{appointmentId}": {
       "schema": { "$ref": "#/entities/Appointment" },
-      "description": "Hospital coordinator's patient appointments and preparation progress"
+      "description": "Patient appointments, booking statuses, preparation progress, and follow-up records"
+    },
+    "/users/{userId}/patient_profiles/{profileId}": {
+      "schema": { "$ref": "#/entities/PatientProfile" },
+      "description": "Authenticated patient's personal and medical profile"
+    },
+    "/users/{userId}/medical_reports/{reportId}": {
+      "schema": { "$ref": "#/entities/MedicalReport" },
+      "description": "Uploaded or hospital-published patient test reports"
+    },
+    "/users/{userId}/appointment_slots/{slotId}": {
+      "schema": { "$ref": "#/entities/AppointmentSlot" },
+      "description": "Available and booked hospital appointment time slots"
+    },
+    "/users/{userId}/doctors/{doctorId}": {
+      "schema": { "$ref": "#/entities/HospitalDoctor" },
+      "description": "Hospital doctors and department directory"
+    },
+    "/users/{userId}/notification_templates/{templateId}": {
+      "schema": { "$ref": "#/entities/NotificationTemplate" },
+      "description": "Smart reminder stage templates"
     },
     "/users/{userId}/procedure_rules/{ruleId}": {
       "schema": { "$ref": "#/entities/ProcedureRule" },

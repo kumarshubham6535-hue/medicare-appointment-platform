@@ -57,10 +57,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.domain.AppointmentStatus
 import com.example.domain.PatientPreparationPlan
 import com.example.domain.PreparationRuleEngine
 import com.example.domain.ReadinessStatus
 import com.example.domain.StaffAnalytics
+import com.example.ui.components.BookingStatusBadge
 import com.example.ui.components.ReadinessBadge
 import com.example.ui.components.SafetyBannerCard
 import com.example.ui.theme.StatusPartialBg
@@ -217,6 +219,35 @@ fun StaffDashboardScreen(
                             accentFg = StatusRiskFg,
                             modifier = Modifier.weight(1f)
                         )
+                    }
+                }
+
+                // Booking Statistics Strip
+                item {
+                    val confirmedCount = plans.count {
+                        val st = it.appointment.parsedBookingStatus()
+                        st == AppointmentStatus.CONFIRMED || st == AppointmentStatus.RESCHEDULED || st == AppointmentStatus.PENDING
+                    }
+                    val completedCount = plans.count { it.appointment.parsedBookingStatus() == AppointmentStatus.COMPLETED }
+                    val cancelledCount = plans.count { it.appointment.parsedBookingStatus() == AppointmentStatus.CANCELLED }
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Booking Stats", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+                            Text(
+                                text = "Active: $confirmedCount • Completed: $completedCount • Cancelled: $cancelledCount",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
 
@@ -432,7 +463,10 @@ private fun StaffAppointmentCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                ReadinessBadge(status = plan.readinessStatus)
+                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    BookingStatusBadge(status = appt.parsedBookingStatus())
+                    ReadinessBadge(status = plan.readinessStatus)
+                }
             }
 
             // Progress bar

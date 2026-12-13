@@ -155,6 +155,51 @@ fun ReadinessBadge(status: ReadinessStatus, modifier: Modifier = Modifier) {
 }
 
 @Composable
+fun BookingStatusBadge(status: com.example.domain.AppointmentStatus, modifier: Modifier = Modifier) {
+    val (bg, fg) = when (status) {
+        com.example.domain.AppointmentStatus.CONFIRMED -> StatusReadyBg to StatusReadyFg
+        com.example.domain.AppointmentStatus.PENDING -> StatusPartialBg to StatusPartialFg
+        com.example.domain.AppointmentStatus.RESCHEDULED -> Color(0xFFE0F2FE) to Color(0xFF0369A1)
+        com.example.domain.AppointmentStatus.COMPLETED -> Color(0xFFEDE9FE) to Color(0xFF5B21B6)
+        com.example.domain.AppointmentStatus.CANCELLED -> StatusRiskBg to StatusRiskFg
+    }
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(50),
+        color = bg
+    ) {
+        Text(
+            text = status.label,
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+            color = fg,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+        )
+    }
+}
+
+@Composable
+fun ReportStatusBadge(status: com.example.domain.ReportStatus, modifier: Modifier = Modifier) {
+    val (bg, fg) = when (status) {
+        com.example.domain.ReportStatus.AVAILABLE -> StatusReadyBg to StatusReadyFg
+        com.example.domain.ReportStatus.REVIEWED -> Color(0xFFE0F2FE) to Color(0xFF0369A1)
+        com.example.domain.ReportStatus.PROCESSING -> StatusPartialBg to StatusPartialFg
+        com.example.domain.ReportStatus.PENDING -> StatusNotOpenedBg to StatusNotOpenedFg
+    }
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(50),
+        color = bg
+    ) {
+        Text(
+            text = status.label,
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+            color = fg,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+        )
+    }
+}
+
+@Composable
 fun ReadinessProgressRing(
     percent: Int,
     status: ReadinessStatus,

@@ -318,3 +318,182 @@ test("Lab Test Catalog supports owner CRUD with strict validation, cross-user is
   // Owner can delete
   await assertSucceeds(testRef.delete());
 });
+
+test("Patient profiles, medical reports, slots, doctors, and notification templates enforce strict validation and isolation", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const created = new Date(Date.now() - 5000);
+
+  // 1. Patient Profile create + update + cross-user block
+  const profileRef = aliceDb.collection("users").doc(ALICE_UID).collection("patient_profiles").doc("primary");
+  await assertSucceeds(
+    profileRef.set({
+      userId: ALICE_UID,
+      fullName: "Ramesh Kulkarni",
+      photoUri: "",
+      dateOfBirth: "1964-08-19",
+      gender: "Male",
+      mobileNumber: "+91 98450 11223",
+      email: "ramesh@example.com",
+      residentialAddress: "Bengaluru",
+      emergencyContactName: "Lakshmi",
+      emergencyContactNumber: "9845099887",
+      bloodGroup: "B+",
+      knownAllergies: "None",
+      existingConditions: ["Diabetes"],
+      currentMedications: ["Metformin"],
+      previousSurgeries: "None",
+      medicalHistory: "Managed diabetes",
+      familyMedicalHistory: "Father diabetes",
+      doctorNotes: "Dr. Nair: Follow up in 2 weeks.",
+      notifyInApp: true,
+      notifyPush: true,
+      notifySms: true,
+      notifyEmail: false,
+      lastUpdatedEpochMs: Date.now(),
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+  await assertSucceeds(
+    profileRef.update({
+      mobileNumber: "+91 98450 00000",
+      notifyEmail: true,
+      lastUpdatedEpochMs: Date.now(),
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("patient_profiles").doc("primary").get());
+
+  // 2. Medical Report create + status update + invalid status reject
+  const repRef = aliceDb.collection("users").doc(ALICE_UID).collection("medical_reports").doc("rep_1");
+  await assertSucceeds(
+    repRef.set({
+      userId: ALICE_UID,
+      appointmentId: "appt_1",
+      title: "Lipid Profile Report",
+      category: "Lab Report",
+      fileName: "lipid.pdf",
+      mimeType: "application/pdf",
+      fileUri: "",
+      status: "PROCESSING",
+      uploadedBy: "DSU Central Lab",
+      uploadedEpochMs: Date.now(),
+      notes: "Pending verification",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+  await assertSucceeds(
+    repRef.update({
+      status: "AVAILABLE",
+      notes: "Verified by pathologist",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertFails(
+    repRef.update({
+      status: "UNKNOWN_STATUS",
+      updatedAt: new Date(Date.now() - 200),
+    })
+  );
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("medical_reports").get());
+
+  // 3. Appointment Slot + Doctor + Notification Template
+  const slotRef = aliceDb.collection("users").doc(ALICE_UID).collection("appointment_slots").doc("slot_1");
+  await assertSucceeds(
+    slotRef.set({
+      userId: ALICE_UID,
+      hospitalName: "DSU Hospital",
+      department: "Radiology & Imaging",
+      doctorId: "doc_1",
+      doctorName: "Dr. Priya Krishnan",
+      location: "Block B, Imaging Suite",
+      slotEpochMs: Date.now() + 86400000,
+      dateLabel: "Mon, 15 Dec",
+      timeLabel: "10:00 AM",
+      booked: false,
+      bookedAppointmentId: "",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+  await assertSucceeds(
+    slotRef.update({
+      booked: true,
+      bookedAppointmentId: "appt_new",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  const docRef = aliceDb.collection("users").doc(ALICE_UID).collection("doctors").doc("doc_1");
+  await assertSucceeds(
+    docRef.set({
+      userId: ALICE_UID,
+      fullName: "Dr. Priya Krishnan",
+      department: "Radiology & Imaging",
+      specialty: "Consultant Radiologist",
+      hospitalName: "DSU Hospital",
+      roomLocation: "Suite 2",
+      availableDays: "Mon - Sat",
+      active: true,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  const tplRef = aliceDb.collection("users").doc(ALICE_UID).collection("notification_templates").doc("tpl_night");
+  await assertSucceeds(
+    tplRef.set({
+      userId: ALICE_UID,
+      stageKey: "NIGHT_BEFORE",
+      title: "Night Before Prep",
+      bodyTemplate: "Prepare for {procedure}",
+      hoursBefore: 14,
+      enabled: true,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+  // Reject immutable stageKey mutation
+  await assertFails(
+    tplRef.update({
+      stageKey: "FOLLOW_UP",
+      updatedAt: new Date(Date.now() - 200),
+    })
+  );
+
+  // 4. Extended Appointment booking/follow-up update
+  const apptRef = aliceDb.collection("users").doc(ALICE_UID).collection("appointments").doc("appt_smart");
+  await assertSucceeds(
+    apptRef.set({
+      ...validAppointmentPayload(ALICE_UID, created),
+      hospitalName: "DSU Hospital",
+      location: "Block B, Suite 2",
+      bookingStatus: "CONFIRMED",
+      slotId: "slot_1",
+      notes: "Fasting morning slot",
+      reportStatus: "PENDING",
+      followUpDateText: "",
+      followUpInstructions: "",
+      doctorNotes: "",
+    })
+  );
+  await assertSucceeds(
+    apptRef.update({
+      bookingStatus: "COMPLETED",
+      reportStatus: "AVAILABLE",
+      followUpDateText: "29 Dec 10:30 AM",
+      followUpInstructions: "Bring lipid results to follow-up.",
+      doctorNotes: "Visit completed smoothly.",
+      updatedAt: new Date(Date.now() - 200),
+    })
+  );
+  await assertFails(
+    apptRef.update({
+      bookingStatus: "INVALID_STATE",
+      updatedAt: new Date(Date.now() - 100),
+    })
+  );
+});
+

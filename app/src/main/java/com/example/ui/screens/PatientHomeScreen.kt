@@ -72,6 +72,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
+import com.example.domain.AppointmentStatus
 import com.example.domain.ChecklistItem
 import com.example.domain.PatientLanguage
 import com.example.domain.PatientPreparationPlan
@@ -79,12 +80,14 @@ import com.example.domain.PreparationRuleEngine
 import com.example.domain.TimelinePhase
 import com.example.ui.AiResponseState
 import com.example.ui.QaMessage
+import com.example.ui.components.BookingStatusBadge
 import com.example.ui.components.CategoryIconBadge
 import com.example.ui.components.FastingCountdownCard
 import com.example.ui.components.MedicationConfirmBanner
 import com.example.ui.components.PrivacyConsentFooter
 import com.example.ui.components.ReadinessBadge
 import com.example.ui.components.ReadinessProgressRing
+import com.example.ui.components.ReportStatusBadge
 import com.example.ui.components.SafetyBannerCard
 import com.example.ui.theme.StatusReadyBg
 import com.example.ui.theme.StatusReadyFg
@@ -108,6 +111,7 @@ fun PatientHomeScreen(
     onDismissExplain: () -> Unit,
     onAskQuestion: (String, PatientLanguage) -> Unit,
     onPortalOpened: () -> Unit,
+    onCancelAppointment: (() -> Unit)? = null,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -117,6 +121,7 @@ fun PatientHomeScreen(
     var selectedTab by remember { mutableIntStateOf(0) }
     var selectedPhaseFilter by remember { mutableStateOf<TimelinePhase?>(null) }
     var showRescheduleDialog by remember { mutableStateOf(false) }
+    var showCancelConfirm by remember { mutableStateOf(false) }
     var uploadTargetItem by remember { mutableStateOf<ChecklistItem?>(null) }
     var speakingItemId by remember { mutableStateOf<String?>(null) }
     var ttsReady by remember { mutableStateOf(false) }
@@ -247,7 +252,10 @@ fun PatientHomeScreen(
                     onExplainItem = { item -> onExplainItem(item, activeLang) },
                     onSpeakItem = { item -> speakText(item.id, "${item.title}. ${item.detail}") },
                     onRequestUpload = { item -> uploadTargetItem = item },
-                    onOpenReschedule = { showRescheduleDialog = true }
+                    onOpenReschedule = { showRescheduleDialog = true },
+                    onOpenCancel = if (onCancelAppointment != null && appt.parsedBookingStatus() != AppointmentStatus.CANCELLED && appt.parsedBookingStatus() != AppointmentStatus.COMPLETED) {
+                        { showCancelConfirm = true }
+                    } else null
                 )
 
                 1 -> PatientRemindersTab(plan = plan)
@@ -306,6 +314,32 @@ fun PatientHomeScreen(
             onDismiss = { uploadTargetItem = null }
         )
     }
+
+    if (showCancelConfirm && onCancelAppointment != null) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showCancelConfirm = false },
+            title = { Text("Cancel Appointment?") },
+            text = {
+                Text("Cancelling ${appt.procedureName} will release your time slot and automatically stop all upcoming reminders.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onCancelAppointment()
+                        showCancelConfirm = false
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text("Yes, Cancel")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCancelConfirm = false }) {
+                    Text("Keep Appointment")
+                }
+            }
+        )
+    }
 }
 
 @Composable
@@ -320,7 +354,8 @@ private fun PatientChecklistTab(
     onExplainItem: (ChecklistItem) -> Unit,
     onSpeakItem: (ChecklistItem) -> Unit,
     onRequestUpload: (ChecklistItem) -> Unit,
-    onOpenReschedule: () -> Unit
+    onOpenReschedule: () -> Unit,
+    onOpenCancel: (() -> Unit)? = null
 ) {
     val appt = plan.appointment
     val grouped = remember(plan.items, selectedPhaseFilter) {
@@ -375,7 +410,10 @@ private fun PatientChecklistTab(
                     )
                     Spacer(Modifier.width(16.dp))
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        ReadinessBadge(status = plan.readinessStatus)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            BookingStatusBadge(status = appt.parsedBookingStatus())
+                            ReadinessBadge(status = plan.readinessStatus)
+                        }
                         Text(
                             text = appt.procedureName,
                             style = MaterialTheme.typography.titleMedium
@@ -385,12 +423,106 @@ private fun PatientChecklistTab(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        Text(
+                            text = listOf(appt.hospitalName.ifBlank { "DSU Hospital" }, appt.location)
+                                .filter { it.isNotBlank() }
+                                .joinToString(" • "),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                         val doneCount = plan.items.count { it.completed }
                         Text(
                             text = "$doneCount of ${plan.items.size} preparation steps confirmed",
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                             color = MaterialTheme.colorScheme.primary
                         )
+                        if (onOpenCancel != null) {
+                            TextButton(
+                                onClick = onOpenCancel,
+                                contentPadding = PaddingValues(0.dp)
+                            ) {
+                                Text("Cancel Appointment", color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Before Your Visit — Important Things to Remember
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.2f))
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = "Before Your Visit — Important Things to Remember",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                    Text(
+                        text = if (plan.fastingWindow.hasFasting) {
+                            "• Stop food by ${plan.fastingWindow.formattedStopFood} • Water: ${plan.fastingWindow.formattedStopWater}\n• Arrive ${plan.rule.arriveEarlyMinutes} min early with ID & medical documents."
+                        } else {
+                            "• ${plan.fastingWindow.formattedStopFood}\n• Arrive ${plan.rule.arriveEarlyMinutes} min early with ID & any previous reports."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                }
+            }
+        }
+
+        // Post-Visit Report & Follow-Up Card (if added by authorized clinical staff)
+        if (appt.followUpDateText.isNotBlank() || appt.followUpInstructions.isNotBlank() || appt.doctorNotes.isNotBlank()) {
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.25f))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Post-Visit Report & Follow-Up",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                            )
+                            ReportStatusBadge(status = appt.parsedReportStatus())
+                        }
+                        if (appt.followUpDateText.isNotBlank()) {
+                            Text(
+                                text = "Follow-Up Date: ${appt.followUpDateText}",
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        if (appt.followUpInstructions.isNotBlank()) {
+                            Text(
+                                text = appt.followUpInstructions,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        if (appt.doctorNotes.isNotBlank()) {
+                            Text(
+                                text = "Doctor's Notes: ${appt.doctorNotes}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             }

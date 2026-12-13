@@ -7,6 +7,25 @@ package com.example.domain
 object SeedData {
 
     private const val HOUR_MS = 3_600_000L
+    private const val DAY_MS = 24 * HOUR_MS
+
+    val HOSPITAL_CENTRES: List<Pair<String, String>> = listOf(
+        "DSU Hospital" to "Main Campus, Harohalli, Bengaluru",
+        "DSU Diagnostic & Imaging Wing" to "Block B, Ground Floor, Harohalli",
+        "DSU Outpatient Specialty Centre" to "Tower C, 2nd Floor, Harohalli"
+    )
+
+    fun <T> missingById(
+        existingIds: Set<String>,
+        seedItems: List<T>,
+        idSelector: (T) -> String
+    ): List<T> {
+        val normalized = existingIds.map { it.trim() }.toSet()
+        return seedItems.filter { item ->
+            val id = idSelector(item).trim()
+            id.isNotEmpty() && id !in normalized
+        }
+    }
 
     fun defaultLabTests(userId: String = "demo"): List<LabTestDefinition> = listOf(
         LabTestDefinition(
@@ -596,6 +615,44 @@ object SeedData {
             ),
             arriveEarlyMinutes = 15,
             escortRequired = false
+        ),
+        ProcedureRule(
+            id = "ultrasound_abdomen",
+            userId = userId,
+            procedureCode = "ultrasound_abdomen",
+            procedureName = "Ultrasound Abdomen",
+            department = "Radiology & Imaging",
+            // TODO: confirm with DSU lab lead
+            fastingNoFoodHours = 6,
+            fastingWaterUntilHours = 0,
+            fastingNote = "Keep stomach empty for 6 hours before scan to reduce bowel gas. Drink 3–4 glasses of plain water 1 hour before scan and hold urine so your bladder is comfortably full.",
+            requiredLabs = emptyList(),
+            medicationRules = listOf(
+                MedicationRule(
+                    triggerMedOrCondition = "Insulin",
+                    actionSummary = "Confirm morning insulin timing with your doctor for the 6-hour fasting window",
+                    daysBefore = 0,
+                    highRisk = true
+                ).toMap(),
+                MedicationRule(
+                    triggerMedOrCondition = "BP Meds",
+                    actionSummary = "Take regular blood pressure tablets with plain water as scheduled",
+                    daysBefore = 0,
+                    highRisk = false
+                ).toMap()
+            ),
+            requiredDocuments = listOf(
+                "Government Photo ID",
+                "Doctor Ultrasound Requisition Slip",
+                "Previous Ultrasound / Scan Reports (if any)"
+            ),
+            logistics = listOf(
+                "Drink 3–4 glasses of plain water 1 hour before scan; do not empty bladder until after scan",
+                "Avoid carbonated drinks, chewing gum, and heavy fatty meals the night before",
+                "Wear loose two-piece clothing for easy abdominal access"
+            ),
+            arriveEarlyMinutes = 20,
+            escortRequired = false
         )
     )
 
@@ -768,6 +825,291 @@ object SeedData {
             reschedulePreferredSlot = "",
             remindersSentCount = 1,
             lastReminderNote = "Initial SMS invite sent"
+        ),
+        // 6. Completed Blood Panel visit with available report & follow-up instructions
+        Appointment(
+            id = "appt_ramesh_completed_panel",
+            userId = userId,
+            accessCode = "PV-3218",
+            patientName = "Ramesh Kulkarni",
+            patientAge = 62,
+            patientDob = "1964-08-19",
+            patientPhone = "9845011223",
+            language = PatientLanguage.ENGLISH.name,
+            procedureId = "fasting_blood_test",
+            procedureName = "Fasting Blood Test Panel",
+            testCodes = listOf("FBS", "LIPID_PROFILE", "THYROID_PROFILE"),
+            appointmentEpochMs = nowEpochMs - 4 * DAY_MS,
+            department = "Pathology & Lab",
+            doctorName = "Dr. Meera Nair",
+            hospitalName = "DSU Diagnostic & Imaging Wing",
+            location = "Block B, Ground Floor, Phlebotomy Bay 2",
+            bookingStatus = AppointmentStatus.COMPLETED.name,
+            slotId = "",
+            notes = "Annual metabolic & thyroid review panel",
+            reportStatus = ReportStatus.AVAILABLE.name,
+            followUpDateText = "In 14 days • 10:30 AM",
+            followUpInstructions = "Review Fasting Blood Sugar, Lipid Profile, and Thyroid results with Dr. Meera Nair. Continue current prescribed medications until your follow-up review.",
+            doctorNotes = "Sample collection completed without complications. Lipid & FBS reports uploaded to patient portal.",
+            medications = listOf("Insulin", "Metformin"),
+            conditions = listOf("Diabetes"),
+            allergies = "None",
+            pregnantStatus = PregnantStatus.NOT_APPLICABLE.name,
+            mobilityNeeds = "None",
+            portalOpened = true,
+            completedItemIds = listOf(
+                "fasting_food_fasting_blood_test",
+                "doc_fasting_blood_test_0",
+                "doc_fasting_blood_test_1",
+                "log_arrive_fasting_blood_test"
+            ),
+            uploadedDocuments = emptyList(),
+            rescheduleRequested = false,
+            rescheduleReason = "",
+            reschedulePreferredSlot = "",
+            remindersSentCount = 4,
+            lastReminderNote = "Post-visit follow-up reminder queued"
+        )
+    )
+
+    fun defaultPatientProfile(userId: String = "demo", nowEpochMs: Long = System.currentTimeMillis()): PatientProfile =
+        PatientProfile(
+            id = "primary",
+            userId = userId,
+            fullName = "Ramesh Kulkarni",
+            photoUri = "",
+            dateOfBirth = "1964-08-19",
+            gender = "Male",
+            mobileNumber = "+91 98450 11223",
+            email = "ramesh.kulkarni@example.com",
+            residentialAddress = "42, 4th Cross, Jayanagar, Bengaluru 560041",
+            emergencyContactName = "Lakshmi Kulkarni (Spouse)",
+            emergencyContactNumber = "+91 98450 99887",
+            bloodGroup = "B+",
+            knownAllergies = "None reported",
+            existingConditions = listOf("Diabetes", "Hypertension"),
+            currentMedications = listOf("Insulin", "Metformin", "BP Meds"),
+            previousSurgeries = "Appendectomy (2012)",
+            medicalHistory = "Type 2 Diabetes managed on oral therapy and basal insulin since 2016. Annual cardiac & renal screening normal.",
+            familyMedicalHistory = "Father: Type 2 Diabetes; Mother: Hypertension",
+            doctorNotes = "Dr. Meera Nair: Patient is adherent to dietary plan. Confirm morning insulin reduction before fasting procedures.",
+            notifyInApp = true,
+            notifyPush = true,
+            notifySms = true,
+            notifyEmail = true,
+            lastUpdatedEpochMs = nowEpochMs
+        )
+
+    fun defaultDoctors(userId: String = "demo"): List<HospitalDoctor> = listOf(
+        HospitalDoctor(
+            id = "doc_meera_nair",
+            userId = userId,
+            fullName = "Dr. Meera Nair",
+            department = "Gastroenterology",
+            specialty = "Senior Gastroenterologist & Endoscopy Lead",
+            hospitalName = "DSU Hospital",
+            roomLocation = "Tower A, 3rd Floor, Suite 304",
+            availableDays = "Mon, Tue, Thu, Sat",
+            active = true
+        ),
+        HospitalDoctor(
+            id = "doc_priya_krishnan",
+            userId = userId,
+            fullName = "Dr. Priya Krishnan",
+            department = "Radiology & Imaging",
+            specialty = "Consultant Radiologist (MRI & Ultrasound)",
+            hospitalName = "DSU Diagnostic & Imaging Wing",
+            roomLocation = "Block B, Ground Floor, Imaging Suite 2",
+            availableDays = "Mon – Sat",
+            active = true
+        ),
+        HospitalDoctor(
+            id = "doc_vikram_joshi",
+            userId = userId,
+            fullName = "Dr. Vikram Joshi",
+            department = "General Surgery",
+            specialty = "Consultant General & Day-Care Surgeon",
+            hospitalName = "DSU Hospital",
+            roomLocation = "Tower A, 2nd Floor, Surgical OPD 205",
+            availableDays = "Mon, Wed, Fri",
+            active = true
+        ),
+        HospitalDoctor(
+            id = "doc_ananya_sharma",
+            userId = userId,
+            fullName = "Dr. Ananya Sharma",
+            department = "Ophthalmology",
+            specialty = "Cataract & Anterior Segment Specialist",
+            hospitalName = "DSU Outpatient Specialty Centre",
+            roomLocation = "Tower C, 2nd Floor, Eye Clinic 210",
+            availableDays = "Tue, Thu, Fri, Sat",
+            active = true
+        ),
+        HospitalDoctor(
+            id = "doc_suresh_patil",
+            userId = userId,
+            fullName = "Dr. Suresh Patil",
+            department = "Pathology & Lab",
+            specialty = "Chief Clinical Pathologist",
+            hospitalName = "DSU Diagnostic & Imaging Wing",
+            roomLocation = "Block B, Ground Floor, Central Lab",
+            availableDays = "Mon – Sat",
+            active = true
+        )
+    )
+
+    fun defaultAppointmentSlots(userId: String = "demo", nowEpochMs: Long = System.currentTimeMillis()): List<AppointmentSlot> {
+        val cal = java.util.Calendar.getInstance(PreparationRuleEngine.HOSPITAL_TIME_ZONE).apply {
+            timeInMillis = nowEpochMs
+            set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }
+        fun slotEpoch(daysAhead: Int, hour24: Int, minute: Int): Long {
+            val c = cal.clone() as java.util.Calendar
+            c.add(java.util.Calendar.DAY_OF_YEAR, daysAhead)
+            c.set(java.util.Calendar.HOUR_OF_DAY, hour24)
+            c.set(java.util.Calendar.MINUTE, minute)
+            return c.timeInMillis
+        }
+        fun dateLabel(epoch: Long): String = PreparationRuleEngine.formatDateOnly(epoch)
+        fun timeLabel(epoch: Long): String = PreparationRuleEngine.formatTimeOnly(epoch)
+
+        data class SlotSpec(
+            val id: String,
+            val hospital: String,
+            val dept: String,
+            val docId: String,
+            val docName: String,
+            val location: String,
+            val daysAhead: Int,
+            val hour: Int,
+            val min: Int,
+            val booked: Boolean = false
+        )
+
+        val specs = listOf(
+            SlotSpec("slot_lab_d1_0800", "DSU Diagnostic & Imaging Wing", "Pathology & Lab", "doc_suresh_patil", "Dr. Suresh Patil", "Block B, Phlebotomy Bay 1", 1, 8, 0),
+            SlotSpec("slot_lab_d1_0900", "DSU Diagnostic & Imaging Wing", "Pathology & Lab", "doc_suresh_patil", "Dr. Suresh Patil", "Block B, Phlebotomy Bay 1", 1, 9, 0, booked = true),
+            SlotSpec("slot_lab_d2_0730", "DSU Diagnostic & Imaging Wing", "Pathology & Lab", "doc_suresh_patil", "Dr. Suresh Patil", "Block B, Phlebotomy Bay 2", 2, 7, 30),
+            SlotSpec("slot_rad_d1_1000", "DSU Diagnostic & Imaging Wing", "Radiology & Imaging", "doc_priya_krishnan", "Dr. Priya Krishnan", "Block B, Imaging Suite 2", 1, 10, 0),
+            SlotSpec("slot_rad_d2_0930", "DSU Diagnostic & Imaging Wing", "Radiology & Imaging", "doc_priya_krishnan", "Dr. Priya Krishnan", "Block B, Ultrasound Room 1", 2, 9, 30),
+            SlotSpec("slot_rad_d3_1100", "DSU Diagnostic & Imaging Wing", "Radiology & Imaging", "doc_priya_krishnan", "Dr. Priya Krishnan", "Block B, MRI Wing", 3, 11, 0),
+            SlotSpec("slot_gastro_d2_0830", "DSU Hospital", "Gastroenterology", "doc_meera_nair", "Dr. Meera Nair", "Tower A, 3rd Floor, Endoscopy Suite", 2, 8, 30),
+            SlotSpec("slot_gastro_d3_0930", "DSU Hospital", "Gastroenterology", "doc_meera_nair", "Dr. Meera Nair", "Tower A, 3rd Floor, Suite 304", 3, 9, 30),
+            SlotSpec("slot_surg_d2_1030", "DSU Hospital", "General Surgery", "doc_vikram_joshi", "Dr. Vikram Joshi", "Tower A, 2nd Floor, OPD 205", 2, 10, 30),
+            SlotSpec("slot_eye_d3_1000", "DSU Outpatient Specialty Centre", "Ophthalmology", "doc_ananya_sharma", "Dr. Ananya Sharma", "Tower C, 2nd Floor, Eye Clinic 210", 3, 10, 0)
+        )
+
+        return specs.map { s ->
+            val epoch = slotEpoch(s.daysAhead, s.hour, s.min)
+            AppointmentSlot(
+                id = s.id,
+                userId = userId,
+                hospitalName = s.hospital,
+                department = s.dept,
+                doctorId = s.docId,
+                doctorName = s.docName,
+                location = s.location,
+                slotEpochMs = epoch,
+                dateLabel = dateLabel(epoch),
+                timeLabel = timeLabel(epoch),
+                booked = s.booked,
+                bookedAppointmentId = if (s.booked) "reserved_external" else ""
+            )
+        }
+    }
+
+    fun defaultMedicalReports(userId: String = "demo", nowEpochMs: Long = System.currentTimeMillis()): List<MedicalReport> = listOf(
+        MedicalReport(
+            id = "rep_metabolic_panel_1",
+            userId = userId,
+            appointmentId = "appt_ramesh_completed_panel",
+            title = "Fasting Blood Sugar & Lipid Profile Report",
+            category = "Lab Report",
+            fileName = "DSU_FBS_Lipid_Report.pdf",
+            mimeType = "application/pdf",
+            fileUri = "",
+            status = ReportStatus.AVAILABLE.name,
+            uploadedBy = "DSU Central Lab",
+            uploadedEpochMs = nowEpochMs - 3 * DAY_MS,
+            notes = "Verified by Dr. Suresh Patil. Discuss findings at your follow-up appointment."
+        ),
+        MedicalReport(
+            id = "rep_cbc_dec_2",
+            userId = userId,
+            appointmentId = "appt_ramesh_endoscopy",
+            title = "Complete Blood Count (CBC) — Pre-Endoscopy",
+            category = "Lab Report",
+            fileName = "CBC_Report_Dec.pdf",
+            mimeType = "application/pdf",
+            fileUri = "",
+            status = ReportStatus.REVIEWED.name,
+            uploadedBy = "Patient Upload",
+            uploadedEpochMs = nowEpochMs - 12 * HOUR_MS,
+            notes = "Reviewed by Gastroenterology pre-op nurse coordinator."
+        ),
+        MedicalReport(
+            id = "rep_thyroid_pending_3",
+            userId = userId,
+            appointmentId = "appt_ramesh_completed_panel",
+            title = "Thyroid Profile (TSH, T3, T4)",
+            category = "Lab Report",
+            fileName = "Thyroid_Panel_Processing.pdf",
+            mimeType = "application/pdf",
+            fileUri = "",
+            status = ReportStatus.PROCESSING.name,
+            uploadedBy = "DSU Central Lab",
+            uploadedEpochMs = nowEpochMs - 2 * DAY_MS,
+            notes = "Sample under endocrine analyzer verification; expected within 24 hours."
+        )
+    )
+
+    fun defaultNotificationTemplates(userId: String = "demo"): List<NotificationTemplate> = listOf(
+        NotificationTemplate(
+            id = "tpl_on_booking",
+            userId = userId,
+            stageKey = "ON_BOOKING",
+            title = "Booking Confirmation & Initial Preparation",
+            bodyTemplate = "Your appointment for {procedure} with {doctor} at {hospital} on {dateTime} is confirmed (Code: {code}). Review your 'Before Your Visit' guide.",
+            hoursBefore = -1,
+            enabled = true
+        ),
+        NotificationTemplate(
+            id = "tpl_24_48h",
+            userId = userId,
+            stageKey = "PRE_24_48H",
+            title = "24–48 Hours Before Visit",
+            bodyTemplate = "Reminder: {procedure} is coming up on {dateTime}. Check fasting timing, lab uploads, and confirm any medication instructions with {doctor}.",
+            hoursBefore = 36,
+            enabled = true
+        ),
+        NotificationTemplate(
+            id = "tpl_night_before",
+            userId = userId,
+            stageKey = "NIGHT_BEFORE",
+            title = "Night Before Preparation Checklist",
+            bodyTemplate = "Tomorrow is your {procedure}. {fastingSummary} Pack your ID, insurance card, and previous reports tonight.",
+            hoursBefore = 14,
+            enabled = true
+        ),
+        NotificationTemplate(
+            id = "tpl_2_3h",
+            userId = userId,
+            stageKey = "PRE_2_3H",
+            title = "2–3 Hours Before Visit — Final Reminder",
+            bodyTemplate = "Final reminder for {procedure} at {location}. {waterSummary} Please arrive early for smooth check-in.",
+            hoursBefore = 3,
+            enabled = true
+        ),
+        NotificationTemplate(
+            id = "tpl_follow_up",
+            userId = userId,
+            stageKey = "FOLLOW_UP",
+            title = "Post-Visit Report & Follow-Up Reminder",
+            bodyTemplate = "Follow-up reminder for {procedure} with {doctor}: {followUpSummary}",
+            hoursBefore = 0,
+            enabled = true
         )
     )
 

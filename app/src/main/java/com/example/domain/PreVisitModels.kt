@@ -211,6 +211,31 @@ data class ProcedureRule(
     fun parsedMedicationRules(): List<MedicationRule> = medicationRules.map { MedicationRule.fromMap(it) }
 }
 
+enum class AppointmentStatus(val label: String) {
+    PENDING("Pending"),
+    CONFIRMED("Confirmed"),
+    COMPLETED("Completed"),
+    CANCELLED("Cancelled"),
+    RESCHEDULED("Rescheduled");
+
+    companion object {
+        fun fromRaw(raw: String?): AppointmentStatus =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: CONFIRMED
+    }
+}
+
+enum class ReportStatus(val label: String) {
+    PENDING("Pending"),
+    PROCESSING("Processing"),
+    AVAILABLE("Available"),
+    REVIEWED("Reviewed");
+
+    companion object {
+        fun fromRaw(raw: String?): ReportStatus =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: PENDING
+    }
+}
+
 @Keep
 @IgnoreExtraProperties
 data class Appointment(
@@ -228,6 +253,15 @@ data class Appointment(
     val appointmentEpochMs: Long = 0L,
     val department: String = "",
     val doctorName: String = "",
+    val hospitalName: String = "DSU Hospital",
+    val location: String = "DSU Hospital Main Campus, Bengaluru",
+    val bookingStatus: String = AppointmentStatus.CONFIRMED.name,
+    val slotId: String = "",
+    val notes: String = "",
+    val reportStatus: String = ReportStatus.PENDING.name,
+    val followUpDateText: String = "",
+    val followUpInstructions: String = "",
+    val doctorNotes: String = "",
     val medications: List<String> = emptyList(),
     val conditions: List<String> = emptyList(),
     val allergies: String = "",
@@ -246,6 +280,8 @@ data class Appointment(
 ) {
     fun parsedLanguage(): PatientLanguage = PatientLanguage.fromRaw(language)
     fun parsedPregnantStatus(): PregnantStatus = PregnantStatus.fromRaw(pregnantStatus)
+    fun parsedBookingStatus(): AppointmentStatus = AppointmentStatus.fromRaw(bookingStatus)
+    fun parsedReportStatus(): ReportStatus = ReportStatus.fromRaw(reportStatus)
 
     fun uploadedFileForItem(itemId: String): String? {
         return uploadedDocuments

@@ -55,6 +55,7 @@ fun LandingScreen(
     isStaffSignedIn: Boolean,
     staffDisplayName: String?,
     onPatientSelected: () -> Unit,
+    onOpenPassCodeVerify: () -> Unit = onPatientSelected,
     onStaffSelected: () -> Unit
 ) {
     Box(
@@ -159,14 +160,24 @@ fun LandingScreen(
 
             RoleEntryCard(
                 title = stringResource(R.string.role_patient_title),
-                subtitle = stringResource(R.string.role_patient_subtitle),
-                badgeText = "No login needed",
+                subtitle = "Health profile, smart appointment booking, test prep checklists, reports & reminders",
+                badgeText = if (isStaffSignedIn) "Cloud Synced" else "Patient Health Hub",
                 icon = Icons.Rounded.Person,
                 accentColor = MaterialTheme.colorScheme.primary,
                 containerColor = MaterialTheme.colorScheme.surface,
                 testTag = "entry_patient_card",
                 onClick = onPatientSelected
             )
+
+            androidx.compose.material3.OutlinedButton(
+                onClick = onOpenPassCodeVerify,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("entry_patient_verify_button"),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Text("Have an Appointment Code or Demo Pass? Verify directly")
+            }
 
             RoleEntryCard(
                 title = stringResource(R.string.role_staff_title),
